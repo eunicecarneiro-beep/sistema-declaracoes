@@ -860,6 +860,42 @@ const NovaDeclaracaoPage = {
   /* ===================================================
      CONFIGURAR FORMULÁRIO
   =================================================== */
+  configurarCalculoHoras(campos) {
+    const inicio = campos.querySelector("#horaInicialDeclaracao");
+    const fim = campos.querySelector("#horaFinalDeclaracao");
+    const quantidade = campos.querySelector("#quantidadeHorasDeclaracao");
+    const duracao = campos.querySelector("#duracaoDeclaracao");
+    let horasDigitadas = quantidade.value;
+
+    const calcular = () => {
+      const minutos = Math.round((fim.valueAsNumber - inicio.valueAsNumber) / 60000);
+      if (!(minutos > 0)) {
+        quantidade.value = horasDigitadas;
+        duracao.textContent = inicio.value && fim.value
+          ? "Informe um horário final posterior ao inicial."
+          : "";
+        return;
+      }
+      quantidade.value = String(Number((minutos / 60).toFixed(2)));
+      const horasInteiras = Math.floor(minutos / 60);
+      const minutosRestantes = minutos % 60;
+      const partes = [
+        horasInteiras && `${horasInteiras}h`,
+        minutosRestantes && `${minutosRestantes}min`
+      ].filter(Boolean);
+      duracao.textContent = `Duração de ${partes.join(" ")} calculada pelos horários.`;
+    };
+
+    quantidade.addEventListener("input", () => {
+      horasDigitadas = quantidade.value;
+      duracao.textContent = "";
+    });
+    for (const horario of [inicio, fim]) {
+      horario.addEventListener("input", calcular);
+      horario.addEventListener("change", calcular);
+    }
+    if (!Number(horasDigitadas)) calcular();
+  },
   configurarFormulario(
     declaracao
   ) {
@@ -938,12 +974,15 @@ const NovaDeclaracaoPage = {
                 id="quantidadeHorasDeclaracao"
                 class="input"
                 min="0"
-                step="0.5"
+                step="any"
+                aria-describedby="duracaoDeclaracao"
                 value="${escaparDeclaracao(declaracao?.quantidade_horas ??
                   "")}"
               >
+              <output id="duracaoDeclaracao" class="form-help" for="horaInicialDeclaracao horaFinalDeclaracao"></output>
             </div>
           `;
+          this.configurarCalculoHoras(campos);
         }
         /* =============================================
            DIAS
@@ -1055,6 +1094,7 @@ const NovaDeclaracaoPage = {
     evento.preventDefault();
     if (this.salvando) return;
     try { await App.requireRoles(["administrador", "secretaria"]); } catch(e) { App.toast(e.message, "danger"); return; }
+    if (this.salvando) return;
     const select =
       document.getElementById(
         "funcionarioDeclaracao"
@@ -1104,17 +1144,36 @@ const NovaDeclaracaoPage = {
       if (!["horas", "dias"].includes(tipo)) throw new Error("Tipo de declaração inválido.");
       if (!this.funcionarios.some(f => String(f.id) === funcionarioId)) throw new Error("Selecione um servidor do cadastro.");
       if (observacoes.length > 10000) throw new Error("Observações devem ter até 10.000 caracteres.");
+      let periodo;
       if (tipo === "horas") {
-        if (!App.dataValida(campo("dataDeclaracao"))) throw new Error("Informe uma data válida.");
-        const inicio = campo("horaInicialDeclaracao"), fim = campo("horaFinalDeclaracao");
-        if ((inicio || fim) && (!inicio || !fim || fim <= inicio)) throw new Error("Confira os horários de início e fim.");
+        const data = campo("dataDeclaracao");
+        if (!App.dataValida(data)) throw new Error("Informe uma data válida.");
+        const inicio = document.getElementById("horaInicialDeclaracao");
+        const fim = document.getElementById("horaFinalDeclaracao");
+        if ((inicio.value || fim.value) && !(fim.valueAsNumber > inicio.valueAsNumber)) {
+          throw new Error("Confira os horários de início e fim.");
+        }
         const horas = Number(campo("quantidadeHorasDeclaracao"));
         if (!Number.isFinite(horas) || horas <= 0 || horas > 24) throw new Error("Informe a quantidade de horas, maior que zero e até 24.");
+        periodo = {
+          data,
+          hora_inicial: inicio.value || null,
+          hora_final: fim.value || null,
+          quantidade_horas: horas
+        };
       } else {
         const inicio = campo("dataInicialDeclaracao"), fim = campo("dataFinalDeclaracao") || inicio;
         const dias = Number(campo("quantidadeDiasDeclaracao") || 1);
         if (!App.dataValida(inicio) || !App.dataValida(fim) || fim < inicio) throw new Error("Confira as datas inicial e final.");
         if (!Number.isSafeInteger(dias) || dias < 1 || dias > 3660) throw new Error("Informe uma quantidade de dias entre 1 e 3660.");
+        periodo = {
+          data: inicio,
+          data_inicio: inicio,
+          data_fim: fim,
+          data_inicial: inicio,
+          data_final: fim,
+          quantidade_dias: dias
+        };
       }
       /* =============================================
          ARQUIVO ANTIGO
@@ -1205,72 +1264,9 @@ const NovaDeclaracaoPage = {
         tipo_arquivo:
           tipoArquivo,
         tamanho_arquivo:
-          tamanhoArquivo
+          tamanhoArquivo,
+        ...periodo
       };
-      /* =============================================
-         HORAS
-      ============================================= */
-      if (
-        tipo === "horas"
-      ) {
-        dados.data =
-          document.getElementById(
-            "dataDeclaracao"
-          ).value;
-        dados.hora_inicial =
-          document.getElementById(
-            "horaInicialDeclaracao"
-          ).value
-          ||
-          null;
-        dados.hora_final =
-          document.getElementById(
-            "horaFinalDeclaracao"
-          ).value
-          ||
-          null;
-        dados.quantidade_horas =
-          Number(
-            document.getElementById(
-              "quantidadeHorasDeclaracao"
-            ).value
-          )
-          ||
-          0;
-      }
-      /* =============================================
-         DIAS
-      ============================================= */
-      else {
-        const dataInicial =
-          document.getElementById(
-            "dataInicialDeclaracao"
-          ).value;
-        const dataFinal =
-          document.getElementById(
-            "dataFinalDeclaracao"
-          ).value
-          ||
-          dataInicial;
-        dados.data =
-          dataInicial;
-        dados.data_inicio =
-          dataInicial;
-        dados.data_fim =
-          dataFinal;
-        dados.data_inicial =
-          dataInicial;
-        dados.data_final =
-          dataFinal;
-        dados.quantidade_dias =
-          Number(
-            document.getElementById(
-              "quantidadeDiasDeclaracao"
-            ).value
-          )
-          ||
-          1;
-      }
       botao.textContent =
         "Salvando...";
       gravacaoTentada = true;
