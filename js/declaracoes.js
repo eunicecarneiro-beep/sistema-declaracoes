@@ -130,22 +130,17 @@ async function buscarDeclaracaoPorId(id) {
 }
 
 const DeclaracoesPage = {
+  tipoSelecionado: "todos",
   /* ===================================================
      INICIAR
   =================================================== */
   async init() {
     try { await App.requireRoles(["administrador", "secretaria"]); } catch(e) { App.toast(e.message, "danger"); return; }
     try {
-      const [
-        declaracoes,
-        funcionarios,
-        compensacoes
-      ] = await Promise.all([
+      const [declaracoes, funcionarios] = await Promise.all([
         buscarTodasDeclaracoes(),
-        buscarFuncionariosDeclaracao(),
-        BancoHoras.listarCompensacoes().catch(() => null)
+        buscarFuncionariosDeclaracao()
       ]);
-      const compensadas = compensacoes && BancoHoras.resumir(compensacoes).porDeclaracao;
       /* ===============================================
          MAPA DOS FUNCIONÁRIOS
       =============================================== */
@@ -192,11 +187,23 @@ const DeclaracoesPage = {
               Registros
             </h3>
             <span
+              id="totalListaDeclaracoes"
               class="badge badge-hours"
+              role="status"
             >
               ${declaracoes.length}
               no total
             </span>
+          </div>
+          <div class="toolbar no-print">
+            <div class="form-group">
+              <label class="form-label" for="tipoListaDeclaracoes">Tipo de declaração</label>
+              <select class="select" id="tipoListaDeclaracoes" ${declaracoes.length ? "" : "disabled"}>
+                <option value="todos">Todas as declarações</option>
+                <option value="horas">Declarações de horas</option>
+                <option value="dias">Declarações de dias</option>
+              </select>
+            </div>
           </div>
           ${
             declaracoes.length === 0
@@ -213,7 +220,8 @@ const DeclaracoesPage = {
               `
               :
               `
-              <div class="table-wrap">
+              <div class="empty" id="listaDeclaracoesSemResultados" hidden>Nenhuma declaração deste tipo encontrada.</div>
+              <div class="table-wrap" id="listaDeclaracoesTabela">
                 <table>
                   <thead>
                     <tr>
@@ -257,23 +265,18 @@ const DeclaracoesPage = {
                             const horas =
                               declaracao.tipo ===
                               "horas";
-                            const minutos = horas ? App.minutosDeHoras(declaracao.quantidade_horas) : 0;
-                            const abatidas = compensadas?.get(String(declaracao.id)) || 0;
-                            const quitada = minutos > 0 && abatidas >= minutos;
-                            let situacao = "Compensação indisponível";
-                            if (compensadas) {
-                              situacao = quitada ? "Quitada" : `${App.formatarDuracao(Math.max(0, minutos - abatidas))} em aberto`;
-                            }
                             const dataInicial =
                               declaracao.data_inicio ||
                               declaracao.data_inicial ||
-                              declaracao.data;
+                              declaracao.data ||
+                              declaracao.data_fim ||
+                              declaracao.data_final;
                             const dataFinal =
                               declaracao.data_fim ||
                               declaracao.data_final ||
-                              declaracao.data;
+                              dataInicial;
                             const periodo =
-                              horas
+                              horas || dataInicial === dataFinal
                                 ?
                                 formatarDataDeclaracao(dataInicial)
                                 :
@@ -282,18 +285,13 @@ const DeclaracoesPage = {
                                 )} até ${formatarDataDeclaracao(
                                   dataFinal
                                 )}`;
-                            const quantidade =
-                              horas
-                                ?
-                                App.formatarDuracao(minutos)
-                                :
-                                `${Number(
-                                  declaracao.quantidade_dias ||
-                                  0
-                                )} dia(s)`;
+                            const dias = Number(declaracao.quantidade_dias) || 0;
+                            const quantidade = horas
+                              ? App.formatarDuracao(App.minutosDeHoras(declaracao.quantidade_horas))
+                              : `${dias} ${dias === 1 ? "dia" : "dias"}`;
                             const idCodificado = App.escapeHTML(App.safeId(declaracao.id, "declaracoes"));
                             return `
-                            <tr>
+                            <tr data-tipo-declaracao="${horas ? "horas" : "dias"}">
                               <td>
                                 #${escaparDeclaracao(
                                   declaracao.id
@@ -331,7 +329,6 @@ const DeclaracoesPage = {
                               </td>
                               <td>
                                 ${quantidade}
-                                ${minutos > 0 ? `<div style="margin-top:5px"><span class="badge ${quitada ? "badge-success" : "badge-hours"}">${situacao}</span></div>` : ""}
                               </td>
                               <td>
                                 ${
@@ -383,11 +380,7 @@ const DeclaracoesPage = {
                                 >
                                   Editar
                                 </a>
-                                ${minutos > 0 ? `<a data-write class="btn btn-secondary btn-sm"
-                                  href="banco-horas.html?servidor=${encodeURIComponent(declaracao.funcionario_id)}&amp;declaracao=${encodeURIComponent(declaracao.id)}">
-                                  ${quitada ? "Ver compensação" : "Compensar"}
-                                </a>` : ""}
-                                ${!abatidas ? `<button data-admin
+                                <button data-admin
                                   type="button"
                                   class="
                                     btn
@@ -397,7 +390,7 @@ const DeclaracoesPage = {
                                   data-acao-sistema="declaracao-excluir" data-id="${idCodificado}"
                                 >
                                   Excluir
-                                </button>` : ""}
+                                </button>
                               </td>
                             </tr>
                             `;
@@ -413,6 +406,7 @@ const DeclaracoesPage = {
         </div>
         `
       );
+      if (declaracoes.length) this.configurarFiltro();
     }
     catch (erro) {
       console.error(
@@ -425,6 +419,29 @@ const DeclaracoesPage = {
         "danger"
       );
     }
+  },
+  configurarFiltro() {
+    const filtro = document.getElementById("tipoListaDeclaracoes");
+    const contador = document.getElementById("totalListaDeclaracoes");
+    const tabela = document.getElementById("listaDeclaracoesTabela");
+    const vazio = document.getElementById("listaDeclaracoesSemResultados");
+    const linhas = tabela.querySelectorAll("[data-tipo-declaracao]");
+    const atualizar = () => {
+      this.tipoSelecionado = filtro.value;
+      let visiveis = 0;
+      for (const linha of linhas) {
+        linha.hidden = filtro.value !== "todos" && linha.dataset.tipoDeclaracao !== filtro.value;
+        if (!linha.hidden) visiveis++;
+      }
+      tabela.hidden = visiveis === 0;
+      vazio.hidden = visiveis !== 0;
+      contador.textContent = filtro.value === "todos"
+        ? `${visiveis} no total`
+        : `${visiveis} de ${linhas.length}`;
+    };
+    filtro.value = this.tipoSelecionado;
+    filtro.addEventListener("change", atualizar);
+    atualizar();
   },
   /* ===================================================
      VER ANEXO

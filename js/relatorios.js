@@ -2,16 +2,15 @@ const RelatoriosPage = {
   tipos: {
     horas: { rotulo: "Horas", classe: "badge-hours" },
     dias: { rotulo: "Dias", classe: "badge-days" },
-    lancamento: { rotulo: "Lançamento", classe: "badge-success" },
-    compensacao: { rotulo: "Compensação", classe: "badge-warning" }
+    lancamento: { rotulo: "Lançamento", classe: "badge-success" }
   },
   async init() {
     try { await App.requireRoles(["administrador", "secretaria"]); }
     catch (e) { App.toast(e.message, "danger"); return; }
-    const [funcionarios, declaracoes, movimentos] = await Promise.all([
+    const [funcionarios, declaracoes, lancamentos] = await Promise.all([
       App.getAll("funcionarios"),
       App.getAll("declaracoes"),
-      BancoHoras.listarMovimentos()
+      BancoHoras.listarLancamentos()
     ]);
     const registrosDeclaracoes = declaracoes.map(d => ({
       ...d,
@@ -19,24 +18,22 @@ const RelatoriosPage = {
       dataReferencia: d.data || d.dataInicial || d.dataFinal || "",
       minutosDeclarados: App.minutosDeHoras(d.quantidadeHoras)
     }));
-    const registrosBanco = movimentos.map(movimento => ({
-      id: String(movimento.id),
-      funcionarioId: String(movimento.funcionario_id),
+    const registrosBanco = lancamentos.map(lancamento => ({
+      id: String(lancamento.id),
+      funcionarioId: String(lancamento.funcionario_id),
       origem: "banco",
-      tipo: movimento.declaracao_id == null ? "lancamento" : "compensacao",
-      dataReferencia: movimento.data,
-      dataInicial: movimento.data,
-      dataFinal: movimento.data,
-      horaInicial: movimento.hora_inicio,
-      horaFinal: movimento.hora_fim,
-      observacoes: movimento.descricao || "",
-      movimento
+      tipo: "lancamento",
+      dataReferencia: lancamento.data,
+      dataInicial: lancamento.data,
+      dataFinal: lancamento.data,
+      horaInicial: lancamento.hora_inicio,
+      horaFinal: lancamento.hora_fim,
+      observacoes: lancamento.descricao || "",
+      minutos: Number(lancamento.minutos)
     }));
     this.state = {
       funcionarios,
       funcionariosPorId: new Map(funcionarios.map(f => [f.id, f])),
-      declaracoesPorId: new Map(registrosDeclaracoes.map(d => [d.id, d])),
-      movimentos,
       registros: [...registrosDeclaracoes, ...registrosBanco],
       funcionarioId: "todos",
       pesquisaFuncionario: "",
@@ -158,8 +155,7 @@ const RelatoriosPage = {
         .rel-indicadores dd { margin:auto 0 0; padding-top:4px; font-size:22px; font-weight:750; }
         .rel-detalhamento table { min-width:865px; }
         .rel-detalhe { min-width:160px; white-space:pre-wrap; overflow-wrap:anywhere; }
-        .rel-horario, .rel-situacao { display:block; color:var(--muted); margin-top:4px; }
-        .rel-declaracao { color:var(--info); text-decoration:underline; }
+        .rel-horario { display:block; color:var(--muted); margin-top:4px; }
         .rel-filtros-impressao { display:none; }
         @media (max-width: 1080px) {
           .rel-resumos { grid-template-columns:minmax(0,1fr); }
@@ -283,11 +279,7 @@ const RelatoriosPage = {
                 <option value="horas">Declarações de horas</option>
                 <option value="dias">Declarações de dias</option>
               </optgroup>
-              <optgroup label="Banco de Horas">
-                <option value="banco">Todos os movimentos do banco</option>
-                <option value="lancamento">Horas lançadas no banco</option>
-                <option value="compensacao">Compensações</option>
-              </optgroup>
+              <option value="banco">Banco de Horas</option>
             </select>
           </div>
           <!-- DATA INICIAL -->
@@ -603,44 +595,6 @@ const RelatoriosPage = {
     return registro.origem === "banco" ? "Banco de Horas" : "Declaração";
   },
 
-  horasComSinal(minutos) {
-    const sinal = minutos < 0 ? "−" : minutos > 0 ? "+" : "";
-    return sinal + App.formatarDuracao(Math.abs(minutos));
-  },
-
-  minutosBanco(registro) {
-    return Number(registro.movimento.minutos) * (registro.tipo === "compensacao" ? -1 : 1);
-  },
-
-  declaracaoVinculada(registro) {
-    const id = registro.movimento?.declaracao_id;
-    if (id == null) return null;
-    const declaracao = this.state.declaracoesPorId.get(String(id));
-    const data = App.formatDate(declaracao?.dataReferencia);
-    return {
-      id,
-      titulo: data === "—" ? "Declaração vinculada" : `Declaração de ${data}`,
-      observacoes: declaracao?.observacoes || ""
-    };
-  },
-
-  compensacoesAteData() {
-    const { movimentos, fim } = this.state;
-    const registros = fim ? movimentos.filter(movimento => movimento.data <= fim) : movimentos;
-    return BancoHoras.resumir(registros).porDeclaracao;
-  },
-
-  situacaoCompensacao(registro, compensacoes) {
-    if (registro.tipo !== "horas") return "";
-    const minutos = compensacoes.get(registro.id) || 0;
-    if (!minutos) return "";
-    const compensadas = App.formatarDuracao(minutos);
-    const abertas = registro.minutosDeclarados - minutos;
-    return abertas <= 0
-      ? `Quitada · ${compensadas} compensadas`
-      : `${compensadas} compensadas · ${App.formatarDuracao(abertas)} em aberto`;
-  },
-
   painelResumo(titulo, indicadores) {
     return `<section class="card panel">
       <div class="panel-header"><h3>${titulo}</h3></div>
@@ -664,11 +618,11 @@ const RelatoriosPage = {
     return [nome, tipo, periodo].join(" · ");
   },
 
-  linhaTabela(registro, compensacoes) {
+  linhaTabela(registro) {
     const f = this.state.funcionariosPorId.get(registro.funcionarioId);
     const tipo = this.tipos[registro.tipo] || {};
     const esc = App.escapeHTML;
-    const qtd = registro.movimento ? this.horasComSinal(this.minutosBanco(registro))
+    const qtd = registro.origem === "banco" ? App.formatarDuracao(registro.minutos)
       : registro.tipo === "horas" ? App.formatarDuracao(registro.minutosDeclarados)
         : `${Number(registro.quantidadeDias) || 0} dia(s)`;
     const periodo = registro.tipo === "dias" && registro.dataInicial && registro.dataFinal
@@ -678,13 +632,6 @@ const RelatoriosPage = {
     const inicio = String(registro.horaInicial || "").slice(0, 5);
     const fim = String(registro.horaFinal || "").slice(0, 5);
     const horario = inicio && fim ? `${inicio} às ${fim}` : inicio || fim;
-    const vinculada = this.declaracaoVinculada(registro);
-    const detalhes = vinculada
-      ? `<a class="rel-declaracao" href="nova-declaracao.html?id=${encodeURIComponent(vinculada.id)}">${esc(vinculada.titulo)}</a>` +
-        (vinculada.observacoes ? `<span class="rel-situacao">${esc(vinculada.observacoes)}</span>` : "")
-      : esc(registro.observacoes || "—");
-    const situacao = this.situacaoCompensacao(registro, compensacoes);
-
     return `<tr>
       <td><strong>${esc(f?.nome || "Não encontrado")}</strong></td>
       <td>${esc(f?.cargo || "—")} / ${esc(f?.setor || "—")}</td>
@@ -692,19 +639,17 @@ const RelatoriosPage = {
       <td><span class="badge ${tipo.classe || ""}">${tipo.rotulo || "—"}</span></td>
       <td>${periodo}${horario ? `<span class="rel-horario">${esc(horario)}</span>` : ""}</td>
       <td><strong>${qtd}</strong></td>
-      <td class="rel-detalhe">${detalhes}${situacao ? `<span class="rel-situacao">${esc(situacao)}</span>` : ""}</td>
+      <td class="rel-detalhe">${esc(registro.observacoes || "—")}</td>
     </tr>`;
   },
 
   render() {
     const registros = this.getOrderedFiltered();
     const declaracoes = registros.filter(registro => registro.origem === "declaracao");
-    const movimentos = registros.filter(registro => registro.origem === "banco").map(registro => registro.movimento);
+    const lancamentos = registros.filter(registro => registro.origem === "banco");
     const minutos = declaracoes.reduce((total, d) => total + (d.tipo === "horas" ? d.minutosDeclarados : 0), 0);
     const dias = declaracoes.reduce((total, d) => total + (d.tipo === "dias" ? Number(d.quantidadeDias) || 0 : 0), 0);
     const funcionarios = new Set(declaracoes.map(d => d.funcionarioId)).size;
-    const banco = BancoHoras.resumir(movimentos);
-    const compensacoes = this.compensacoesAteData();
     const container = document.getElementById("relatorioResultados");
     if (!container) return;
 
@@ -718,9 +663,8 @@ const RelatoriosPage = {
           ["Funcionários com declarações", funcionarios]
         ])}
         ${this.painelResumo("Banco de Horas", [
-          ["Horas lançadas", App.formatarDuracao(banco.lancadas)],
-          ["Horas compensadas", App.formatarDuracao(banco.abatidas)],
-          ["Saldo dos movimentos exibidos", this.horasComSinal(banco.saldo)]
+          ["Horas lançadas", App.formatarDuracao(BancoHoras.totalLancado(lancamentos))],
+          ["Total de lançamentos", lancamentos.length]
         ])}
       </div>
       <div class="card panel rel-detalhamento">
@@ -736,7 +680,7 @@ const RelatoriosPage = {
                 <th scope="col">Origem</th><th scope="col">Tipo</th><th scope="col">Data / Período</th>
                 <th scope="col">Quantidade</th><th scope="col">Detalhes</th>
               </tr></thead>
-              <tbody>${registros.map(registro => this.linhaTabela(registro, compensacoes)).join("")}</tbody>
+              <tbody>${registros.map(registro => this.linhaTabela(registro)).join("")}</tbody>
             </table>
           </div>` : `<div class="empty">
             <strong>Nenhum registro</strong>
@@ -753,24 +697,19 @@ const RelatoriosPage = {
     }
     const headers = [
       "Funcionario", "Cargo", "Setor", "Tipo", "Data_Inicial", "Data_Final", "Quantidade", "Observacoes",
-      "Origem", "Hora_Inicial", "Hora_Final", "Minutos_Banco", "ID_Registro", "Declaracao_Vinculada", "Situacao_Compensacao"
+      "Origem", "Hora_Inicial", "Hora_Final", "Minutos_Banco", "ID_Registro"
     ];
-    const compensacoes = this.compensacoesAteData();
     const rows = registros.map(registro => {
       const f = this.state.funcionariosPorId.get(registro.funcionarioId);
-      const vinculada = this.declaracaoVinculada(registro);
-      const quantidade = registro.movimento ? App.formatarDuracao(Number(registro.movimento.minutos))
+      const banco = registro.origem === "banco";
+      const quantidade = banco ? App.formatarDuracao(registro.minutos)
         : registro.tipo === "horas" ? App.formatarDuracao(registro.minutosDeclarados)
           : `${Number(registro.quantidadeDias) || 0}d`;
-      const observacoes = vinculada
-        ? [vinculada.titulo, vinculada.observacoes].filter(Boolean).join(" · ")
-        : registro.observacoes || "";
       const campos = [
         f?.nome || "", f?.cargo || "", f?.setor || "", registro.tipo || "",
-        registro.dataInicial || registro.dataReferencia, registro.dataFinal || "", quantidade, observacoes,
+        registro.dataInicial || registro.dataReferencia, registro.dataFinal || "", quantidade, registro.observacoes || "",
         this.origem(registro), String(registro.horaInicial || "").slice(0, 5), String(registro.horaFinal || "").slice(0, 5),
-        registro.movimento ? this.minutosBanco(registro) : "", registro.id, vinculada?.id ?? "",
-        this.situacaoCompensacao(registro, compensacoes)
+        banco ? registro.minutos : "", registro.id
       ];
       return campos.map(valor => typeof valor === "number" ? String(valor) : App.csvCell(valor)).join(",");
     });
