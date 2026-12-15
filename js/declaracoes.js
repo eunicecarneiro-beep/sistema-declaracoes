@@ -257,12 +257,12 @@ const DeclaracoesPage = {
                             const horas =
                               declaracao.tipo ===
                               "horas";
-                            const minutos = horas ? BancoHoras.totalDeclaracao(declaracao) : 0;
+                            const minutos = horas ? App.minutosDeHoras(declaracao.quantidade_horas) : 0;
                             const abatidas = compensadas?.get(String(declaracao.id)) || 0;
                             const quitada = minutos > 0 && abatidas >= minutos;
                             let situacao = "Compensação indisponível";
                             if (compensadas) {
-                              situacao = quitada ? "Quitada" : `${BancoHoras.formatar(Math.max(0, minutos - abatidas))} em aberto`;
+                              situacao = quitada ? "Quitada" : `${App.formatarDuracao(Math.max(0, minutos - abatidas))} em aberto`;
                             }
                             const dataInicial =
                               declaracao.data_inicio ||
@@ -285,7 +285,7 @@ const DeclaracoesPage = {
                             const quantidade =
                               horas
                                 ?
-                                BancoHoras.formatar(minutos)
+                                App.formatarDuracao(minutos)
                                 :
                                 `${Number(
                                   declaracao.quantidade_dias ||
@@ -860,41 +860,54 @@ const NovaDeclaracaoPage = {
   /* ===================================================
      CONFIGURAR FORMULÁRIO
   =================================================== */
+  lerMinutosDeclaracao(texto) {
+    const valor = texto.trim().toLowerCase();
+    const decimal = valor.match(/^([0-9]+(?:[.,][0-9]+)?|[.,][0-9]+)\s*h?$/);
+    if (decimal) {
+      const horas = Number(decimal[1].replace(",", "."));
+      return horas <= 24 ? App.minutosDeHoras(horas) : 0;
+    }
+    const horasEMinutos = valor.match(/^(\d+)\s*h\s*([0-5]?\d)\s*(?:min)?$/);
+    const apenasMinutos = valor.match(/^(\d+)\s*min$/);
+    const minutos = horasEMinutos
+      ? Number(horasEMinutos[1]) * 60 + Number(horasEMinutos[2])
+      : Number(apenasMinutos?.[1] || 0);
+    return minutos <= 1440 ? minutos : 0;
+  },
   configurarCalculoHoras(campos) {
     const inicio = campos.querySelector("#horaInicialDeclaracao");
     const fim = campos.querySelector("#horaFinalDeclaracao");
     const quantidade = campos.querySelector("#quantidadeHorasDeclaracao");
     const duracao = campos.querySelector("#duracaoDeclaracao");
-    let horasDigitadas = quantidade.value;
+    let quantidadeDigitada = quantidade.value;
 
     const calcular = () => {
-      const minutos = Math.round((fim.valueAsNumber - inicio.valueAsNumber) / 60000);
+      const minutos = Math.round((fim.valueAsNumber - inicio.valueAsNumber) / 60_000);
       if (!(minutos > 0)) {
-        quantidade.value = horasDigitadas;
+        quantidade.value = quantidadeDigitada;
         duracao.textContent = inicio.value && fim.value
           ? "Informe um horário final posterior ao inicial."
           : "";
         return;
       }
-      quantidade.value = String(Number((minutos / 60).toFixed(2)));
-      const horasInteiras = Math.floor(minutos / 60);
-      const minutosRestantes = minutos % 60;
-      const partes = [
-        horasInteiras && `${horasInteiras}h`,
-        minutosRestantes && `${minutosRestantes}min`
-      ].filter(Boolean);
-      duracao.textContent = `Duração de ${partes.join(" ")} calculada pelos horários.`;
+      quantidade.value = App.formatarDuracao(minutos);
+      duracao.textContent = "";
     };
 
     quantidade.addEventListener("input", () => {
-      horasDigitadas = quantidade.value;
+      quantidadeDigitada = quantidade.value;
       duracao.textContent = "";
+    });
+    quantidade.addEventListener("change", () => {
+      const minutos = this.lerMinutosDeclaracao(quantidade.value);
+      if (minutos) quantidade.value = App.formatarDuracao(minutos);
+      quantidadeDigitada = quantidade.value;
     });
     for (const horario of [inicio, fim]) {
       horario.addEventListener("input", calcular);
       horario.addEventListener("change", calcular);
     }
-    if (!Number(horasDigitadas)) calcular();
+    if (!quantidadeDigitada) calcular();
   },
   configurarFormulario(
     declaracao
@@ -919,6 +932,7 @@ const NovaDeclaracaoPage = {
           tipo.value ===
           "horas"
         ) {
+          const minutos = App.minutosDeHoras(declaracao?.quantidade_horas);
           campos.innerHTML = `
             <div class="field">
               <label
@@ -970,14 +984,14 @@ const NovaDeclaracaoPage = {
                 Quantidade de horas
               </label>
               <input
-                type="number"
+                type="text"
                 id="quantidadeHorasDeclaracao"
                 class="input"
-                min="0"
-                step="any"
+                placeholder="3h 40 min ou 30 min"
+                autocomplete="off"
+                spellcheck="false"
                 aria-describedby="duracaoDeclaracao"
-                value="${escaparDeclaracao(declaracao?.quantidade_horas ??
-                  "")}"
+                value="${minutos ? App.formatarDuracao(minutos) : ""}"
               >
               <output id="duracaoDeclaracao" class="form-help" for="horaInicialDeclaracao horaFinalDeclaracao"></output>
             </div>
@@ -1153,8 +1167,12 @@ const NovaDeclaracaoPage = {
         if ((inicio.value || fim.value) && !(fim.valueAsNumber > inicio.valueAsNumber)) {
           throw new Error("Confira os horários de início e fim.");
         }
-        const horas = Number(campo("quantidadeHorasDeclaracao"));
-        if (!Number.isFinite(horas) || horas <= 0 || horas > 24) throw new Error("Informe a quantidade de horas, maior que zero e até 24.");
+        const minutos = this.lerMinutosDeclaracao(campo("quantidadeHorasDeclaracao"));
+        if (!minutos) throw new Error("Informe uma duração entre 1 min e 24h, como 3h 40 min ou 30 min.");
+        const horasAnteriores = Number(declaracaoAntiga?.quantidade_horas);
+        const horas = horasAnteriores <= 24 && App.minutosDeHoras(horasAnteriores) === minutos
+          ? horasAnteriores
+          : minutos / 60;
         periodo = {
           data,
           hora_inicial: inicio.value || null,

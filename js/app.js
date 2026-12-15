@@ -126,6 +126,17 @@ const App = (() => {
     const [a, m, d] = s.split("-");
     return `${d}/${m}/${a}`;
   }
+  function minutosDeHoras(horas) {
+    const minutos = Math.round(Number(horas) * 60);
+    return Number.isSafeInteger(minutos) && minutos > 0 ? minutos : 0;
+  }
+  function formatarDuracao(minutos) {
+    const horas = Math.floor(minutos / 60);
+    const resto = minutos % 60;
+    if (!resto) return `${horas}h`;
+    if (!horas) return `${resto} min`;
+    return `${horas}h ${String(resto).padStart(2, "0")} min`;
+  }
   function getPageKey() {
     return document.body.dataset.page || "";
   }
@@ -760,6 +771,8 @@ const App = (() => {
     requireRoles, canWrite, isAdmin, safeId, idFilter, safeUUID, dataValida, csvCell, request, erroHTTP,
     escapeHTML,
     formatDate,
+    minutosDeHoras,
+    formatarDuracao,
     getPageKey,
     layout,
     openModal,
@@ -1103,9 +1116,7 @@ const DashboardPage = {
               ];
               const horas = String(x.tipo || "").toLowerCase() === "horas";
               const qtd = horas
-                ? `${Number(
-                    x.quantidadeHoras ?? x.quantidade_horas ?? 0
-                  )} h`
+                ? App.formatarDuracao(App.minutosDeHoras(x.quantidadeHoras ?? x.quantidade_horas))
                 : `${Number(
                     x.quantidadeDias ?? x.quantidade_dias ?? 0
                   )} dia(s)`;
