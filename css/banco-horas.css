@@ -17,22 +17,19 @@
 }
 .banco-horas-resumo {
   margin: 0;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .banco-horas-resumo .stat-card:first-child {
   border-color: #8db2f7;
   background: var(--info-bg);
 }
-.banco-horas-formularios > * {
-  min-width: 0;
-}
-.banco-horas-formularios fieldset {
+.banco-horas-lancamento fieldset {
   border: 0;
   margin: 0;
   padding: 0;
   min-width: 0;
 }
-.banco-horas-formularios button:disabled {
+.banco-horas-lancamento button:disabled {
   opacity: .65;
   cursor: default;
 }
@@ -52,10 +49,6 @@
 }
 .banco-horas-extrato td:last-child {
   white-space: nowrap;
-}
-.banco-horas-extrato a {
-  color: var(--info);
-  text-decoration: underline;
 }
 @media (max-width: 600px) {
   .banco-horas-resumo {
