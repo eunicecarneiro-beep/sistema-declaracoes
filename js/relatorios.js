@@ -1,32 +1,52 @@
 const RelatoriosPage = {
+  tipos: {
+    horas: { rotulo: "Horas", classe: "badge-hours" },
+    dias: { rotulo: "Dias", classe: "badge-days" },
+    lancamento: { rotulo: "Lançamento", classe: "badge-success" },
+    compensacao: { rotulo: "Compensação", classe: "badge-warning" }
+  },
   async init() {
     try { await App.requireRoles(["administrador", "secretaria"]); }
     catch (e) { App.toast(e.message, "danger"); return; }
-    const funcs =
-      await App.getAll("funcionarios");
-    const decls =
-      await App.getAll("declaracoes");
+    const [funcionarios, declaracoes, movimentos] = await Promise.all([
+      App.getAll("funcionarios"),
+      App.getAll("declaracoes"),
+      BancoHoras.listarMovimentos()
+    ]);
+    const registrosDeclaracoes = declaracoes.map(d => ({
+      ...d,
+      origem: "declaracao",
+      dataReferencia: d.data || d.dataInicial || d.dataFinal || ""
+    }));
+    const registrosBanco = movimentos.map(movimento => ({
+      id: String(movimento.id),
+      funcionarioId: String(movimento.funcionario_id),
+      origem: "banco",
+      tipo: movimento.declaracao_id == null ? "lancamento" : "compensacao",
+      dataReferencia: movimento.data,
+      dataInicial: movimento.data,
+      dataFinal: movimento.data,
+      horaInicial: movimento.hora_inicio,
+      horaFinal: movimento.hora_fim,
+      observacoes: movimento.descricao || "",
+      movimento
+    }));
     this.state = {
-      funcionarios:
-        funcs,
-      declaracoes:
-        decls,
-      funcionarioId:
-        "todos",
-      pesquisaFuncionario:
-        "",
-      tipo:
-        "todos",
-      inicio:
-        "",
-      fim:
-        "",
-      ordenacao:
-        "data_desc"
+      funcionarios,
+      funcionariosPorId: new Map(funcionarios.map(f => [f.id, f])),
+      declaracoesPorId: new Map(registrosDeclaracoes.map(d => [d.id, d])),
+      movimentos,
+      registros: [...registrosDeclaracoes, ...registrosBanco],
+      funcionarioId: "todos",
+      pesquisaFuncionario: "",
+      tipo: "todos",
+      inicio: "",
+      fim: "",
+      ordenacao: "data_desc"
     };
     App.layout(
       "Relatórios",
-      "Análise consolidada das declarações",
+      "Declarações e Banco de Horas",
       `
       <style>
         .filter-card {
@@ -40,25 +60,20 @@ const RelatoriosPage = {
         }
         .filter-grid {
           display:grid;
-          grid-template-columns:
-            2fr
-            1.5fr
-            1fr
-            1fr
-            1.5fr;
+          grid-template-columns:minmax(0,2fr) minmax(0,1.7fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1.5fr);
           gap:16px;
           align-items:flex-end;
         }
         @media (max-width: 1200px) {
           .filter-grid {
             grid-template-columns:
-              repeat(3, 1fr);
+              repeat(3, minmax(0,1fr));
           }
         }
         @media (max-width: 992px) {
           .filter-grid {
             grid-template-columns:
-              1fr 1fr;
+              repeat(2, minmax(0,1fr));
           }
         }
         @media (max-width: 576px) {
@@ -71,6 +86,7 @@ const RelatoriosPage = {
           display:flex;
           flex-direction:column;
           gap:6px;
+          min-width:0;
         }
         .filter-label {
           font-size:13px;
@@ -118,27 +134,34 @@ const RelatoriosPage = {
         .rel-func-opcao small { display:block; color:#667085; margin-top:3px; }
         .rel-func-vazio { padding:12px; color:#667085; font-size:13px; }
         .rel-func-status { margin:10px 0 0; color:#667085; font-size:13px; }
-        .stat-card-custom {
-          background:#ffffff;
-          border:1px solid #e5e7eb;
-          border-radius:12px;
-          padding:20px;
+        .rel-resumos {
+          display:grid;
+          grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);
+          gap:16px;
+          margin-bottom:24px;
+        }
+        .rel-indicadores {
+          display:grid;
+          grid-template-columns:repeat(auto-fit,minmax(min(100%,115px),1fr));
+          gap:12px;
+          margin:0;
+        }
+        .rel-indicadores > div {
           display:flex;
-          align-items:center;
-          justify-content:space-between;
-          box-shadow:
-            0 1px 3px rgba(0,0,0,.05);
+          flex-direction:column;
+          padding:10px 12px;
+          background:var(--surface-2);
+          border-radius:8px;
         }
-        .stat-card-custom .stat-label {
-          font-size:13px;
-          font-weight:500;
-          color:#6b7280;
-          margin-bottom:6px;
-        }
-        .stat-card-custom .stat-value {
-          font-size:24px;
-          font-weight:700;
-          color:#111827;
+        .rel-indicadores dt { font-size:13px; color:var(--muted); }
+        .rel-indicadores dd { margin:auto 0 0; padding-top:4px; font-size:22px; font-weight:750; }
+        .rel-detalhamento table { min-width:865px; }
+        .rel-detalhe { min-width:160px; white-space:pre-wrap; overflow-wrap:anywhere; }
+        .rel-horario, .rel-situacao { display:block; color:var(--muted); margin-top:4px; }
+        .rel-declaracao { color:var(--info); text-decoration:underline; }
+        .rel-filtros-impressao { display:none; }
+        @media (max-width: 1080px) {
+          .rel-resumos { grid-template-columns:minmax(0,1fr); }
         }
         .ordenacao-info {
           margin-top:12px;
@@ -151,9 +174,21 @@ const RelatoriosPage = {
           font-weight:600;
           color:#2563eb;
         }
+        @page { size:A4 landscape; margin:10mm; }
         @media print {
-          .no-print {
-            display:none !important;
+          .rel-filtros-impressao { display:block; margin:0 0 12px; font-size:11px; }
+          .rel-resumos { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); break-inside:avoid; }
+          .rel-indicadores { grid-auto-flow:column; grid-template-columns:none; grid-auto-columns:minmax(0,1fr); }
+          .rel-indicadores dd { font-size:17px; }
+          .rel-detalhamento .table-wrap { overflow:visible; }
+          .rel-detalhamento table { min-width:0; }
+          .rel-detalhamento thead { display:table-header-group; }
+          .rel-detalhamento tr { break-inside:avoid; }
+          .rel-detalhamento th, .rel-detalhamento td {
+            padding:7px 8px;
+            font-size:11px;
+            white-space:normal;
+            overflow-wrap:anywhere;
           }
         }
       </style>
@@ -171,7 +206,7 @@ const RelatoriosPage = {
           >
             Relatórios
           </h2>
-          <p
+          <p class="no-print"
             style="
               margin:4px 0 0;
               color:#6b7280;
@@ -235,21 +270,23 @@ const RelatoriosPage = {
               class="filter-label"
               for="filtroTipo"
             >
-              Tipo de Declaração
+              Tipo de registro
             </label>
             <select
               class="filter-control"
               id="filtroTipo"
             >
-              <option value="todos">
-                Todos os tipos
-              </option>
-              <option value="horas">
-                Horas
-              </option>
-              <option value="dias">
-                Dias
-              </option>
+              <option value="todos">Todos os tipos</option>
+              <optgroup label="Declarações">
+                <option value="declaracao">Todas as declarações</option>
+                <option value="horas">Declarações de horas</option>
+                <option value="dias">Declarações de dias</option>
+              </optgroup>
+              <optgroup label="Banco de Horas">
+                <option value="banco">Todos os movimentos do banco</option>
+                <option value="lancamento">Horas lançadas no banco</option>
+                <option value="compensacao">Compensações</option>
+              </optgroup>
             </select>
           </div>
           <!-- DATA INICIAL -->
@@ -537,637 +574,215 @@ const RelatoriosPage = {
      FILTRO DOS DADOS
   =================================================== */
   getFiltered() {
-    const {
-      declaracoes,
-      funcionarioId,
-      tipo,
-      inicio,
-      fim
-    } = this.state;
+    const { registros, funcionarioId, tipo, inicio, fim } = this.state;
     const pesquisa = this.normalizarPesquisaFuncionario(this.state.pesquisaFuncionario);
     const idsPesquisa = pesquisa && funcionarioId === "todos"
       ? new Set(this.funcionariosEncontrados(pesquisa).map(f => String(f.id))) : null;
-    return declaracoes.filter(
-      d => {
-        if (idsPesquisa && !idsPesquisa.has(String(d.funcionarioId))) return false;
-        if (
-          funcionarioId !==
-          "todos"
-          &&
-          String(
-            d.funcionarioId
-          ) !==
-          String(
-            funcionarioId
-          )
-        ) {
-          return false;
-        }
-        if (
-          tipo !==
-          "todos"
-          &&
-          d.tipo !==
-          tipo
-        ) {
-          return false;
-        }
-        const dataRef =
-          d.data ||
-          d.dataInicial ||
-          d.data_inicio ||
-          d.dataFinal ||
-          d.data_final ||
-          "";
-        if (
-          inicio &&
-          dataRef &&
-          dataRef < inicio
-        ) {
-          return false;
-        }
-        if (
-          fim &&
-          dataRef &&
-          dataRef > fim
-        ) {
-          return false;
-        }
-        return true;
-      }
-    );
+    return registros.filter(registro => {
+      if (idsPesquisa && !idsPesquisa.has(registro.funcionarioId)) return false;
+      if (funcionarioId !== "todos" && registro.funcionarioId !== funcionarioId) return false;
+      if (tipo !== "todos" && tipo !== registro.origem && tipo !== registro.tipo) return false;
+      const data = registro.dataReferencia;
+      return !data || ((!inicio || data >= inicio) && (!fim || data <= fim));
+    });
   },
-  /* ===================================================
-     ORDENAR RESULTADOS
-  =================================================== */
+
   getOrderedFiltered() {
-    const lista =
-      [...this.getFiltered()];
-    const mapFunc =
-      Object.fromEntries(
-        this.state.funcionarios.map(
-          f => [
-            String(f.id),
-            f
-          ]
-        )
-      );
-    /*
-      ORDEM ALFABÉTICA
-    */
-    if (
-      this.state.ordenacao ===
-      "nome_asc"
-    ) {
-      lista.sort(
-        (a, b) => {
-          const fa =
-            mapFunc[
-              String(
-                a.funcionarioId
-              )
-            ];
-          const fb =
-            mapFunc[
-              String(
-                b.funcionarioId
-              )
-            ];
-          const nomeA =
-            String(
-              fa?.nome || ""
-            ).trim();
-          const nomeB =
-            String(
-              fb?.nome || ""
-            ).trim();
-          const comparacaoNome =
-            nomeA.localeCompare(
-              nomeB,
-              "pt-BR",
-              {
-                sensitivity:
-                  "base"
-              }
-            );
-          if (
-            comparacaoNome !== 0
-          ) {
-            return comparacaoNome;
-          }
-          /*
-            Se os nomes forem iguais,
-            ordena pela data mais recente.
-          */
-          const dataA =
-            a.data ||
-            a.dataInicial ||
-            "";
-          const dataB =
-            b.data ||
-            b.dataInicial ||
-            "";
-          return String(dataB)
-            .localeCompare(
-              String(dataA)
-            );
-        }
-      );
-      return lista;
-    }
-    /*
-      ORDEM POR DATA
-      MAIS RECENTE PRIMEIRO
-    */
-    lista.sort(
-      (a, b) => {
-        const dataA =
-          a.data ||
-          a.dataInicial ||
-          a.data_inicio ||
-          a.dataFinal ||
-          a.data_final ||
-          "";
-        const dataB =
-          b.data ||
-          b.dataInicial ||
-          b.data_inicio ||
-          b.dataFinal ||
-          b.data_final ||
-          "";
-        const comparacaoData =
-          String(dataB)
-            .localeCompare(
-              String(dataA)
-            );
-        if (
-          comparacaoData !== 0
-        ) {
-          return comparacaoData;
-        }
-        /*
-          Se a data for igual,
-          usa nome como segundo critério.
-        */
-        const fa =
-          mapFunc[
-            String(
-              a.funcionarioId
-            )
-          ];
-        const fb =
-          mapFunc[
-            String(
-              b.funcionarioId
-            )
-          ];
-        const nomeA =
-          String(
-            fa?.nome || ""
-          ).trim();
-        const nomeB =
-          String(
-            fb?.nome || ""
-          ).trim();
-        return nomeA.localeCompare(
-          nomeB,
-          "pt-BR",
-          {
-            sensitivity:
-              "base"
-          }
-        );
-      }
-    );
-    return lista;
+    const { funcionariosPorId, ordenacao } = this.state;
+    return this.getFiltered().sort((a, b) => {
+      const data = String(b.dataReferencia || "").localeCompare(String(a.dataReferencia || ""));
+      const nomeA = (funcionariosPorId.get(a.funcionarioId)?.nome || "").trim();
+      const nomeB = (funcionariosPorId.get(b.funcionarioId)?.nome || "").trim();
+      const nome = nomeA.localeCompare(nomeB, "pt-BR", { sensitivity: "base" });
+      return ordenacao === "nome_asc" ? nome || data : data || nome;
+    });
   },
-  /* ===================================================
-     RENDER
-  =================================================== */
+
+  origem(registro) {
+    return registro.origem === "banco" ? "Banco de Horas" : "Declaração";
+  },
+
+  horasComSinal(minutos) {
+    const sinal = minutos < 0 ? "−" : minutos > 0 ? "+" : "";
+    return sinal + BancoHoras.formatar(Math.abs(minutos));
+  },
+
+  minutosBanco(registro) {
+    return Number(registro.movimento.minutos) * (registro.tipo === "compensacao" ? -1 : 1);
+  },
+
+  declaracaoVinculada(registro) {
+    const id = registro.movimento?.declaracao_id;
+    if (id == null) return null;
+    const declaracao = this.state.declaracoesPorId.get(String(id));
+    const data = App.formatDate(declaracao?.dataReferencia);
+    return {
+      id,
+      titulo: data === "—" ? "Declaração vinculada" : `Declaração de ${data}`,
+      observacoes: declaracao?.observacoes || ""
+    };
+  },
+
+  compensacoesAteData() {
+    const { movimentos, fim } = this.state;
+    const registros = fim ? movimentos.filter(movimento => movimento.data <= fim) : movimentos;
+    return BancoHoras.resumir(registros).porDeclaracao;
+  },
+
+  situacaoCompensacao(registro, compensacoes) {
+    if (registro.tipo !== "horas") return "";
+    const minutos = compensacoes.get(registro.id) || 0;
+    if (!minutos) return "";
+    const total = BancoHoras.totalDeclaracao({ quantidade_horas: registro.quantidadeHoras });
+    const compensadas = BancoHoras.formatar(minutos);
+    const abertas = total - minutos;
+    return abertas <= 0
+      ? `Quitada · ${compensadas} compensadas`
+      : `${compensadas} compensadas · ${BancoHoras.formatar(abertas)} em aberto`;
+  },
+
+  painelResumo(titulo, indicadores) {
+    return `<section class="card panel">
+      <div class="panel-header"><h3>${titulo}</h3></div>
+      <dl class="rel-indicadores">
+        ${indicadores.map(([rotulo, valor]) => `<div><dt>${rotulo}</dt><dd>${valor}</dd></div>`).join("")}
+      </dl>
+    </section>`;
+  },
+
+  filtrosImpressao() {
+    const { funcionarioId, funcionariosPorId, pesquisaFuncionario, inicio, fim } = this.state;
+    const funcionario = funcionariosPorId.get(funcionarioId);
+    const nome = funcionario
+      ? [funcionario.nome, funcionario.matricula].filter(Boolean).join(" — ")
+      : pesquisaFuncionario.trim() || "Todos os funcionários";
+    const tipo = document.getElementById("filtroTipo").selectedOptions[0]?.textContent.trim() || "Todos os tipos";
+    const periodo = [
+      inicio ? `De ${App.formatDate(inicio)}` : "",
+      fim ? `até ${App.formatDate(fim)}` : ""
+    ].filter(Boolean).join(" ") || "Todo o período";
+    return [nome, tipo, periodo].join(" · ");
+  },
+
+  linhaTabela(registro, compensacoes) {
+    const f = this.state.funcionariosPorId.get(registro.funcionarioId);
+    const tipo = this.tipos[registro.tipo] || {};
+    const esc = App.escapeHTML;
+    const qtd = registro.movimento ? this.horasComSinal(this.minutosBanco(registro))
+      : registro.tipo === "horas" ? `${Number(registro.quantidadeHoras) || 0} h`
+        : `${Number(registro.quantidadeDias) || 0} dia(s)`;
+    const periodo = registro.tipo === "dias" && registro.dataInicial && registro.dataFinal
+      && registro.dataInicial !== registro.dataFinal
+      ? `${App.formatDate(registro.dataInicial)} até ${App.formatDate(registro.dataFinal)}`
+      : App.formatDate(registro.dataReferencia);
+    const inicio = String(registro.horaInicial || "").slice(0, 5);
+    const fim = String(registro.horaFinal || "").slice(0, 5);
+    const horario = inicio && fim ? `${inicio} às ${fim}` : inicio || fim;
+    const vinculada = this.declaracaoVinculada(registro);
+    const detalhes = vinculada
+      ? `<a class="rel-declaracao" href="nova-declaracao.html?id=${encodeURIComponent(vinculada.id)}">${esc(vinculada.titulo)}</a>` +
+        (vinculada.observacoes ? `<span class="rel-situacao">${esc(vinculada.observacoes)}</span>` : "")
+      : esc(registro.observacoes || "—");
+    const situacao = this.situacaoCompensacao(registro, compensacoes);
+
+    return `<tr>
+      <td><strong>${esc(f?.nome || "Não encontrado")}</strong></td>
+      <td>${esc(f?.cargo || "—")} / ${esc(f?.setor || "—")}</td>
+      <td>${this.origem(registro)}</td>
+      <td><span class="badge ${tipo.classe || ""}">${tipo.rotulo || "—"}</span></td>
+      <td>${periodo}${horario ? `<span class="rel-horario">${esc(horario)}</span>` : ""}</td>
+      <td><strong>${qtd}</strong></td>
+      <td class="rel-detalhe">${detalhes}${situacao ? `<span class="rel-situacao">${esc(situacao)}</span>` : ""}</td>
+    </tr>`;
+  },
+
   render() {
-    const filtered =
-      this.getOrderedFiltered();
-    const mapFunc =
-      Object.fromEntries(
-        this.state.funcionarios.map(
-          f => [
-            String(f.id),
-            f
-          ]
-        )
-      );
-    const totalHoras =
-      filtered
-        .filter(
-          d =>
-            d.tipo ===
-            "horas"
-        )
-        .reduce(
-          (
-            acc,
-            d
-          ) =>
-            acc +
-            Number(
-              d.quantidadeHoras ||
-              0
-            ),
-          0
-        );
-    const totalDias =
-      filtered
-        .filter(
-          d =>
-            d.tipo ===
-            "dias"
-        )
-        .reduce(
-          (
-            acc,
-            d
-          ) =>
-            acc +
-            Number(
-              d.quantidadeDias ||
-              0
-            ),
-          0
-        );
-    const funcsUnicos =
-      new Set(
-        filtered.map(
-          d =>
-            d.funcionarioId
-        )
-      ).size;
-    const container =
-      document.getElementById(
-        "relatorioResultados"
-      );
-    if (!container) {
-      return;
-    }
+    const registros = this.getOrderedFiltered();
+    const declaracoes = registros.filter(registro => registro.origem === "declaracao");
+    const movimentos = registros.filter(registro => registro.origem === "banco").map(registro => registro.movimento);
+    const horas = declaracoes.reduce((total, d) => total + (d.tipo === "horas" ? Number(d.quantidadeHoras) || 0 : 0), 0);
+    const dias = declaracoes.reduce((total, d) => total + (d.tipo === "dias" ? Number(d.quantidadeDias) || 0 : 0), 0);
+    const funcionarios = new Set(declaracoes.map(d => d.funcionarioId)).size;
+    const banco = BancoHoras.resumir(movimentos);
+    const compensacoes = this.compensacoesAteData();
+    const container = document.getElementById("relatorioResultados");
+    if (!container) return;
+
     container.innerHTML = `
-      <!-- ======================================
-           CARDS RESUMO
-      ======================================= -->
-      <div
-        style="
-          display:grid;
-          grid-template-columns:
-            repeat(auto-fit,minmax(220px,1fr));
-          gap:16px;
-          margin-bottom:24px;
-        "
-      >
-        <div
-          class="stat-card-custom"
-        >
-          <div>
-            <div
-              class="stat-label"
-            >
-              Total de declarações
-            </div>
-            <div
-              class="stat-value"
-            >
-              ${filtered.length}
-            </div>
-          </div>
-        </div>
-        <div
-          class="stat-card-custom"
-        >
-          <div>
-            <div
-              class="stat-label"
-            >
-              Total de horas
-            </div>
-            <div
-              class="stat-value"
-            >
-              ${totalHoras} h
-            </div>
-          </div>
-        </div>
-        <div
-          class="stat-card-custom"
-        >
-          <div>
-            <div
-              class="stat-label"
-            >
-              Total de dias
-            </div>
-            <div
-              class="stat-value"
-            >
-              ${totalDias} dia(s)
-            </div>
-          </div>
-        </div>
-        <div
-          class="stat-card-custom"
-        >
-          <div>
-            <div
-              class="stat-label"
-            >
-              Funcionários com declarações
-            </div>
-            <div
-              class="stat-value"
-            >
-              ${funcsUnicos}
-            </div>
-          </div>
-        </div>
+      <p class="rel-filtros-impressao">${App.escapeHTML(this.filtrosImpressao())}</p>
+      <div class="rel-resumos">
+        ${this.painelResumo("Declarações", [
+          ["Total de declarações", declaracoes.length],
+          ["Horas declaradas", `${horas.toLocaleString("pt-BR", { maximumFractionDigits: 8 })} h`],
+          ["Dias declarados", `${dias} dia(s)`],
+          ["Funcionários com declarações", funcionarios]
+        ])}
+        ${this.painelResumo("Banco de Horas", [
+          ["Horas lançadas", BancoHoras.formatar(banco.lancadas)],
+          ["Horas compensadas", BancoHoras.formatar(banco.abatidas)],
+          ["Saldo dos movimentos exibidos", this.horasComSinal(banco.saldo)]
+        ])}
       </div>
-      <!-- ======================================
-           DETALHAMENTO
-      ======================================= -->
-      <div
-        class="card panel"
-      >
-        <div
-          class="panel-header"
-          style="
-            display:flex;
-            justify-content:space-between;
-            align-items:center;
-            margin-bottom:16px;
-          "
-        >
-          <h3
-            style="
-              margin:0;
-              font-size:18px;
-            "
-          >
-            Detalhamento
-          </h3>
-          <span
-            class="badge badge-hours"
-          >
-            ${filtered.length}
-            registro(s)
-          </span>
+      <div class="card panel rel-detalhamento">
+        <div class="panel-header">
+          <h3>Detalhamento</h3>
+          <span class="badge badge-hours">${registros.length} registro(s)</span>
         </div>
-        ${
-          !filtered.length
-            ?
-            `
-            <div
-              class="empty"
-            >
-              <strong>
-                Nenhum registro
-              </strong>
-              <p>
-                Não há dados para os filtros selecionados.
-              </p>
-            </div>
-            `
-            :
-            `
-            <div
-              class="table-wrap"
-            >
-              <table>
-                <thead>
-                  <tr>
-                    <th>
-                      Funcionário
-                    </th>
-                    <th>
-                      Cargo / Setor
-                    </th>
-                    <th>
-                      Tipo
-                    </th>
-                    <th>
-                      Data / Período
-                    </th>
-                    <th>
-                      Quantidade
-                    </th>
-                    <th>
-                      Observação
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${
-                    filtered.map(
-                      d => {
-                        const f =
-                          mapFunc[
-                            String(
-                              d.funcionarioId
-                            )
-                          ];
-                        const qtd =
-                          d.tipo ===
-                          "horas"
-                            ?
-                            `${Number(d.quantidadeHoras) || 0} h`
-                            :
-                            `${Number(d.quantidadeDias) || 0} dia(s)`;
-                        const dataInicial =
-                          d.dataInicial ||
-                          d.data_inicio ||
-                          d.data;
-                        const dataFinal =
-                          d.dataFinal ||
-                          d.data_final ||
-                          d.data;
-                        const dataFmt =
-                          d.tipo ===
-                          "horas"
-                            ?
-                            App.formatDate(
-                              d.data
-                            )
-                            :
-                            `${App.formatDate(
-                              dataInicial
-                            )} até ${App.formatDate(
-                              dataFinal
-                            )}`;
-                        return `
-                          <tr>
-                            <td>
-                              <strong>
-                                ${App.escapeHTML(
-                                  f?.nome ||
-                                  "Não encontrado"
-                                )}
-                              </strong>
-                            </td>
-                            <td>
-                              ${App.escapeHTML(
-                                f?.cargo ||
-                                "—"
-                              )}
-                              /
-                              ${App.escapeHTML(
-                                f?.setor ||
-                                "—"
-                              )}
-                            </td>
-                            <td>
-                              <span
-                                class="
-                                  badge
-                                  ${
-                                    d.tipo === "horas"
-                                      ? "badge-hours"
-                                      : "badge-days"
-                                  }
-                                "
-                              >
-                                ${
-                                  d.tipo === "horas"
-                                    ? "Horas"
-                                    : "Dias"
-                                }
-                              </span>
-                            </td>
-                            <td>
-                              ${dataFmt}
-                            </td>
-                            <td>
-                              <strong>
-                                ${qtd}
-                              </strong>
-                            </td>
-                            <td>
-                              ${App.escapeHTML(
-                                d.observacoes ||
-                                "—"
-                              )}
-                            </td>
-                          </tr>
-                        `;
-                      }
-                    ).join("")
-                  }
-                </tbody>
-              </table>
-            </div>
-            `
-        }
-      </div>
-    `;
+        ${registros.length ? `
+          <div class="table-wrap">
+            <table>
+              <thead><tr>
+                <th scope="col">Funcionário</th><th scope="col">Cargo / Setor</th>
+                <th scope="col">Origem</th><th scope="col">Tipo</th><th scope="col">Data / Período</th>
+                <th scope="col">Quantidade</th><th scope="col">Detalhes</th>
+              </tr></thead>
+              <tbody>${registros.map(registro => this.linhaTabela(registro, compensacoes)).join("")}</tbody>
+            </table>
+          </div>` : `<div class="empty">
+            <strong>Nenhum registro</strong>
+            <p>Não há dados para os filtros selecionados.</p>
+          </div>`}
+      </div>`;
   },
-  /* ===================================================
-     EXPORTAR CSV
-  =================================================== */
+
   exportCSV() {
-    const filtered =
-      this.getOrderedFiltered();
-    if (!filtered.length) {
-      App.toast(
-        "Nenhum dado para exportar.",
-        "warning"
-      );
+    const registros = this.getOrderedFiltered();
+    if (!registros.length) {
+      App.toast("Nenhum dado para exportar.", "warning");
       return;
     }
-    const mapFunc =
-      Object.fromEntries(
-        this.state.funcionarios.map(
-          f => [
-            String(f.id),
-            f
-          ]
-        )
-      );
     const headers = [
-      "Funcionario",
-      "Cargo",
-      "Setor",
-      "Tipo",
-      "Data_Inicial",
-      "Data_Final",
-      "Quantidade",
-      "Observacoes"
+      "Funcionario", "Cargo", "Setor", "Tipo", "Data_Inicial", "Data_Final", "Quantidade", "Observacoes",
+      "Origem", "Hora_Inicial", "Hora_Final", "Minutos_Banco", "ID_Registro", "Declaracao_Vinculada", "Situacao_Compensacao"
     ];
-    const rows =
-      filtered.map(
-        d => {
-          const f =
-            mapFunc[
-              String(
-                d.funcionarioId
-              )
-            ];
-          const qtd =
-            d.tipo ===
-            "horas"
-              ?
-              `${Number(d.quantidadeHoras) || 0}h`
-              :
-              `${Number(d.quantidadeDias) || 0}d`;
-          const dataInicial =
-            d.data ||
-            d.dataInicial ||
-            d.data_inicio ||
-            "";
-          const dataFinal =
-            d.dataFinal ||
-            d.data_final ||
-            "";
-          return [f?.nome || "", f?.cargo || "", f?.setor || "", d.tipo || "", dataInicial, dataFinal, qtd, d.observacoes || ""].map(App.csvCell);
-        }
-      );
-    const csvContent =
-      "\uFEFF" +
-      [
-        headers.join(","),
-        ...rows.map(
-          e =>
-            e.join(",")
-        )
-      ].join("\n");
-    const blob =
-      new Blob(
-        [csvContent],
-        {
-          type:
-            "text/csv;charset=utf-8;"
-        }
-      );
-    const url =
-      URL.createObjectURL(
-        blob
-      );
-    const link =
-      document.createElement(
-        "a"
-      );
-    link.setAttribute(
-      "href",
-      url
-    );
-    link.setAttribute(
-      "download",
-      `relatorio_declaracoes_${new Date()
-        .toISOString()
-        .slice(0,10)}.csv`
-    );
-    document.body.appendChild(
-      link
-    );
+    const compensacoes = this.compensacoesAteData();
+    const rows = registros.map(registro => {
+      const f = this.state.funcionariosPorId.get(registro.funcionarioId);
+      const vinculada = this.declaracaoVinculada(registro);
+      const quantidade = registro.movimento ? BancoHoras.formatar(Number(registro.movimento.minutos))
+        : registro.tipo === "horas" ? `${Number(registro.quantidadeHoras) || 0}h`
+          : `${Number(registro.quantidadeDias) || 0}d`;
+      const observacoes = vinculada
+        ? [vinculada.titulo, vinculada.observacoes].filter(Boolean).join(" · ")
+        : registro.observacoes || "";
+      const campos = [
+        f?.nome || "", f?.cargo || "", f?.setor || "", registro.tipo || "",
+        registro.dataInicial || registro.dataReferencia, registro.dataFinal || "", quantidade, observacoes,
+        this.origem(registro), String(registro.horaInicial || "").slice(0, 5), String(registro.horaFinal || "").slice(0, 5),
+        registro.movimento ? this.minutosBanco(registro) : "", registro.id, vinculada?.id ?? "",
+        this.situacaoCompensacao(registro, compensacoes)
+      ];
+      return campos.map(valor => typeof valor === "number" ? String(valor) : App.csvCell(valor)).join(",");
+    });
+    const csvContent = "\uFEFF" + [headers.join(","), ...rows].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `relatorio_declaracoes_banco_horas_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
     link.click();
-    document.body.removeChild(
-      link
-    );
-    URL.revokeObjectURL(
-      url
-    );
+    link.remove();
+    URL.revokeObjectURL(url);
   }
 };
-

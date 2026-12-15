@@ -39,8 +39,9 @@ const BancoHoras = {
     return App.listarRest(this.tabela, "declaracao_id,minutos", "id.asc", { declaracao_id: "not.is.null" });
   },
   listarMovimentos(servidor) {
-    return App.listarRest(this.tabela, "id,declaracao_id,data,hora_inicio,hora_fim,minutos,descricao",
-      "data.desc,criado_em.desc,id.asc", { funcionario_id: `eq.${App.safeId(servidor)}` });
+    const filtros = servidor === undefined ? {} : { funcionario_id: `eq.${App.safeId(servidor)}` };
+    return App.listarRest(this.tabela, "id,funcionario_id,declaracao_id,data,hora_inicio,hora_fim,minutos,descricao",
+      "data.desc,criado_em.desc,id.asc", filtros);
   },
   async gravar(movimento) {
     await App.requireRoles(["administrador", "secretaria"]);
