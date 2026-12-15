@@ -1,0 +1,74 @@
+.banco-horas-fluxo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.banco-horas-fluxo [hidden] {
+  display: none;
+}
+.banco-horas-servidor {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+.banco-horas-servidor .form-group {
+  flex: 1;
+  min-width: 0;
+}
+.banco-horas-resumo {
+  margin: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.banco-horas-resumo .stat-card:first-child {
+  border-color: #8db2f7;
+  background: var(--info-bg);
+}
+.banco-horas-formularios > * {
+  min-width: 0;
+}
+.banco-horas-formularios fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.banco-horas-formularios button:disabled {
+  opacity: .65;
+  cursor: default;
+}
+.banco-horas-estado {
+  margin: 0;
+  color: var(--muted);
+}
+.banco-horas-estado:empty {
+  display: none;
+}
+.banco-horas-extrato table {
+  min-width: 515px;
+}
+.banco-horas-extrato td:nth-child(3) {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.banco-horas-extrato td:last-child {
+  white-space: nowrap;
+}
+.banco-horas-extrato a {
+  color: var(--info);
+  text-decoration: underline;
+}
+@media (max-width: 600px) {
+  .banco-horas-resumo {
+    grid-template-columns: 1fr;
+  }
+  .banco-horas-resumo .stat-card {
+    padding: 14px 18px;
+  }
+  .banco-horas-resumo .stat-value {
+    font-size: 23px;
+  }
+  .banco-horas-servidor {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

@@ -13,6 +13,7 @@ const pages = {
   'index.html': 'DashboardPage', 'funcionarios.html': 'FuncionariosPage',
   'funcionario.html': 'FuncionarioPage', 'novo-funcionario.html': 'NovoFuncionarioPage',
   'declaracoes.html': 'DeclaracoesPage', 'nova-declaracao.html': 'NovaDeclaracaoPage',
+  'banco-horas.html': 'BancoHorasPage',
   'relatorios.html': 'RelatoriosPage', 'agenda.html': 'AgendaPage',
   'faltas.html': 'FaltasPage', 'documentos-servidores.html': 'DocumentosServidoresPage'
 };
@@ -51,7 +52,7 @@ function setup(pathname, session = true, search = '') {
 }
 async function test(name, fn) { await fn(); results.push({ teste: name, resultado: 'PASSOU' }); console.log('PASSOU: '+name); }
 
-await test('Inicialização de dez páginas funciona com e sem .html e na raiz', async () => {
+await test('Inicialização das páginas funciona com e sem .html e na raiz', async () => {
   for (const [file, handler] of Object.entries(pages)) {
     for (const route of ['/'+file, '/'+file.replace(/\.html$/, ''), ...(file === 'index.html' ? ['/','/sistema-declaracoes/'] : [])]) {
       const s = setup(route); vm.runInContext(code('inicializar-pagina.js'), s.context);
@@ -60,7 +61,7 @@ await test('Inicialização de dez páginas funciona com e sem .html e na raiz',
   }
 });
 await test('Registro de atividade conserva os nomes .html esperados pelo banco', async () => {
-  for (const route of ['/funcionarios', '/funcionario', '/agenda', '/', '/sistema-declaracoes/declaracoes.html']) {
+  for (const route of ['/funcionarios', '/funcionario', '/agenda', '/banco-horas', '/', '/sistema-declaracoes/declaracoes.html']) {
     const s = setup(route); await vm.runInContext('App.atualizarAtividade()', s.context);
     const request = s.calls.find(x => x.path === '/rest/v1/rpc/ec_atualizar_acesso'); assert.ok(request, route);
     const name = route.split('/').pop() || 'index.html';
@@ -93,7 +94,9 @@ await test('Retorno do login continua recusando endereços externos e páginas f
 await test('Build publica arquivos do site e exclui SQL, testes, documentação e Git', () => {
   execFileSync(process.execPath, [path.join(root, 'scripts/build-cloudflare.mjs')], { stdio: 'pipe' });
   const dir = path.join(root, 'dist');
-  assert.ok(fs.existsSync(path.join(dir, 'index.html'))); assert.ok(fs.existsSync(path.join(dir, '404.html')));
+  for (const name of ['index.html', '404.html', 'banco-horas.html', 'js/banco-horas.js', 'css/banco-horas.css']) {
+    assert.ok(fs.existsSync(path.join(dir, name)), name);
+  }
   for (const name of ['SQL_SUPABASE.sql','supabase','scripts','.git','README.md','CLOUDFLARE.md']) assert.equal(fs.existsSync(path.join(dir,name)), false, name);
   const csp = fs.readFileSync(path.join(dir, '_headers'), 'utf8');
   for (const value of ["frame-ancestors 'none'", 'X-Frame-Options: DENY', 'X-Content-Type-Options: nosniff', 'Referrer-Policy: no-referrer']) assert.ok(csp.includes(value));

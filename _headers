@@ -26,6 +26,12 @@
 /agenda.html
   Content-Security-Policy: default-src 'none'; base-uri 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src https://cujlebxqqposqomtfvdk.supabase.co; object-src 'none'; frame-src blob:; worker-src 'none'; form-action 'none'; manifest-src 'none'; upgrade-insecure-requests; frame-ancestors 'none'
 
+/banco-horas
+  Content-Security-Policy: default-src 'none'; base-uri 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src https://cujlebxqqposqomtfvdk.supabase.co; object-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; manifest-src 'none'; frame-ancestors 'none'
+
+/banco-horas.html
+  Content-Security-Policy: default-src 'none'; base-uri 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src https://cujlebxqqposqomtfvdk.supabase.co; object-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; manifest-src 'none'; frame-ancestors 'none'
+
 /declaracoes
   Content-Security-Policy: default-src 'none'; base-uri 'none'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src https://cujlebxqqposqomtfvdk.supabase.co; object-src 'none'; frame-src blob:; worker-src 'none'; form-action 'none'; manifest-src 'none'; upgrade-insecure-requests; frame-ancestors 'none'
 

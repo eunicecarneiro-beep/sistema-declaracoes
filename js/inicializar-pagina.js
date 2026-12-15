@@ -8,6 +8,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     "funcionario.html": () => FuncionarioPage.init(),
     "novo-funcionario.html": () => NovoFuncionarioPage.init(),
     "declaracoes.html": () => DeclaracoesPage.init(),
+    "banco-horas.html": () => BancoHorasPage.init(),
     "nova-declaracao.html": () => NovaDeclaracaoPage.init(),
     "relatorios.html": () => RelatoriosPage.init(),
     "agenda.html": () => AgendaPage.init(),

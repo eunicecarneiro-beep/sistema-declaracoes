@@ -11,4 +11,6 @@ Ordem original:
 
 Os três complementos já foram aplicados no projeto pelo responsável. Foram versionados para conservar o histórico; o build do Cloudflare não os executa.
 
+A migração `20261215143047_banco_de_horas.sql` registra a estrutura de lançamentos e compensações aplicada pelo Supabase em 15/12/2026. A tabela depende das declarações, dos funcionários e das regras de perfil já instaladas.
+
 Para recriar um ambiente de homologação, obter primeiro uma cópia autorizada da estrutura completa e substituir os dados por registros fictícios. Não considerar os complementos como dump completo nem como backup dos anexos.
