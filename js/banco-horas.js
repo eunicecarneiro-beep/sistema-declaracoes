@@ -38,95 +38,125 @@ const BancoHorasPage = {
   async init() {
     await App.requireRoles(["administrador", "secretaria"]);
     const servidores = await App.listarRest("funcionarios", "id,nome_completo,matricula", "nome_completo.asc,id.asc");
-    const parametros = new URLSearchParams(window.location.search);
-    const servidorInicial = parametros.get("servidor");
-    const hoje = new Intl.DateTimeFormat("en-CA", { dateStyle: "short", timeZone: "America/Sao_Paulo" })
-      .format(new Date());
+    const nomes = new Map(servidores.map(servidor => [String(servidor.id), servidor.nome_completo]));
+    const servidorInicial = new URLSearchParams(window.location.search).get("servidor");
+    const hoje = new Intl.DateTimeFormat("en-CA", { dateStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date());
     const esc = App.escapeHTML;
     const duracao = App.formatarDuracao;
+    const opcoesServidor = servidores.map(servidor => `
+      <option value="${esc(servidor.id)}">
+        ${esc(servidor.nome_completo || "Funcionário sem nome")}${servidor.matricula ? ` · ${esc(servidor.matricula)}` : ""}
+      </option>`).join("");
 
-    App.layout("Banco de Horas", "Lançamentos de horas trabalhadas por servidor", `
+    App.layout("Banco de Horas", "Consulta e lançamento de horas trabalhadas", `
       <div class="banco-horas-fluxo">
-        <div class="card panel banco-horas-servidor">
-          <div class="form-group">
-            <label class="form-label" for="bancoServidor">Servidor</label>
-            <select class="select" id="bancoServidor" ${servidores.length === 0 ? "disabled" : ""}>
-              <option value="">${servidores.length ? "Selecione um servidor" : "Nenhum servidor cadastrado"}</option>
-              ${servidores.map(servidor => `
-                <option value="${esc(servidor.id)}" ${String(servidor.id) === servidorInicial ? "selected" : ""}>
-                  ${esc(servidor.nome_completo || "Servidor sem nome")}${servidor.matricula ? ` · ${esc(servidor.matricula)}` : ""}
-                </option>`).join("")}
-            </select>
+        <div class="page-header">
+          <h2>Registros do Banco de Horas</h2>
+          <div class="actions no-print">
+            <button type="button" class="btn btn-primary" id="bancoNovo" aria-expanded="false"
+              aria-controls="bancoLancamento" ${servidores.length ? "" : "disabled"}>＋ Lançar horas</button>
           </div>
-          <button class="btn btn-secondary" type="button" id="bancoAtualizar" hidden>Atualizar</button>
         </div>
-        <p id="bancoEstado" class="banco-horas-estado" role="status"></p>
-        <div id="bancoDetalhes" class="banco-horas-fluxo" hidden>
-          <div id="bancoResumo" class="cards banco-horas-resumo" aria-live="polite"></div>
-          <section class="card panel banco-horas-lancamento">
-            <div class="panel-header"><h3>Lançar horas trabalhadas</h3></div>
-            <form id="bancoFormCredito">
-              <fieldset class="form-grid-3">
-                <div class="form-group">
-                  <label class="form-label" for="bancoData">Data do trabalho</label>
-                  <input class="input" type="date" id="bancoData" name="data" value="${esc(hoje)}" required>
+        <section class="card panel banco-horas-lancamento no-print" id="bancoLancamento" hidden>
+          <div class="panel-header"><h3>Lançar horas trabalhadas</h3></div>
+          <form id="bancoFormCredito">
+            <fieldset class="form-grid-3">
+              <div class="form-group full">
+                <label class="form-label" for="bancoFuncionarioCredito">Funcionário</label>
+                <select class="select" id="bancoFuncionarioCredito" name="funcionario_id" required>
+                  <option value="">Selecione um funcionário</option>${opcoesServidor}
+                </select>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="bancoData">Data do trabalho</label>
+                <input class="input" type="date" id="bancoData" name="data" value="${esc(hoje)}" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="bancoInicio">Horário inicial</label>
+                <input class="input" type="time" id="bancoInicio" name="hora_inicio" required>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="bancoFim">Horário final</label>
+                <input class="input" type="time" id="bancoFim" name="hora_fim" required>
+              </div>
+              <div class="form-group full">
+                <label class="form-label" for="bancoDescricao">Descrição do trabalho</label>
+                <textarea class="textarea" id="bancoDescricao" name="descricao" maxlength="10000" required></textarea>
+              </div>
+              <div class="form-group full">
+                <output id="bancoDuracao" for="bancoInicio bancoFim"></output>
+                <div class="actions">
+                  <button class="btn btn-secondary" type="button" id="bancoCancelar">Cancelar</button>
+                  <button class="btn btn-primary" type="submit">Salvar lançamento</button>
                 </div>
-                <div class="form-group">
-                  <label class="form-label" for="bancoInicio">Horário inicial</label>
-                  <input class="input" type="time" id="bancoInicio" name="hora_inicio" required>
-                </div>
-                <div class="form-group">
-                  <label class="form-label" for="bancoFim">Horário final</label>
-                  <input class="input" type="time" id="bancoFim" name="hora_fim" required>
-                </div>
-                <div class="form-group full">
-                  <label class="form-label" for="bancoDescricao">Descrição do trabalho</label>
-                  <textarea class="textarea" id="bancoDescricao" name="descricao" maxlength="10000" required></textarea>
-                </div>
-                <div class="actions form-group full">
-                  <output id="bancoDuracao" for="bancoInicio bancoFim"></output>
-                  <button class="btn btn-primary" type="submit">Lançar horas</button>
-                </div>
-              </fieldset>
-            </form>
-          </section>
-          <section class="card panel banco-horas-extrato">
-            <div class="panel-header"><h3>Extrato</h3></div>
-            <div id="bancoExtrato"></div>
-          </section>
-        </div>
+              </div>
+            </fieldset>
+          </form>
+        </section>
+        <section class="card panel banco-horas-registros">
+          <div class="panel-header">
+            <h3>Registros</h3>
+            <span class="badge badge-hours" id="bancoResumo" role="status" hidden></span>
+          </div>
+          <div class="toolbar banco-horas-filtros no-print">
+            <div class="form-group">
+              <label class="form-label" for="bancoServidor">Funcionário</label>
+              <select class="select" id="bancoServidor" ${servidores.length ? "" : "disabled"}>
+                <option value="">Todos os funcionários</option>${opcoesServidor}
+              </select>
+            </div>
+            <button class="btn btn-secondary" type="button" id="bancoAtualizar">Atualizar</button>
+          </div>
+          <p id="bancoEstado" class="banco-horas-estado" role="status">Carregando registros…</p>
+          <div id="bancoExtrato"></div>
+        </section>
       </div>`);
 
-    const servidor = document.getElementById("bancoServidor");
+    const filtro = document.getElementById("bancoServidor");
     const atualizar = document.getElementById("bancoAtualizar");
     const estado = document.getElementById("bancoEstado");
-    const detalhes = document.getElementById("bancoDetalhes");
     const resumo = document.getElementById("bancoResumo");
     const extrato = document.getElementById("bancoExtrato");
+    const novo = document.getElementById("bancoNovo");
+    const painelLancamento = document.getElementById("bancoLancamento");
     const credito = document.getElementById("bancoFormCredito");
     const camposCredito = credito.querySelector("fieldset");
     const tempoCredito = document.getElementById("bancoDuracao");
     let tentativa = null;
-    let servidorCarregado = "";
     let consulta = 0;
     let gravando = false;
 
-    function mostrarExtrato(lancamentos) {
+    function fecharFormulario() {
+      credito.reset();
+      tempoCredito.textContent = "";
+      painelLancamento.hidden = true;
+      novo.setAttribute("aria-expanded", "false");
+    }
+
+    function mostrarRegistros(lancamentos, funcionarioId) {
       if (!lancamentos.length) {
-        extrato.innerHTML = '<p class="empty">Nenhum lançamento para este servidor.</p>';
+        estado.textContent = funcionarioId ? "Nenhum lançamento para este funcionário." : "Nenhum lançamento registrado.";
         return;
       }
+      estado.textContent = "";
       extrato.innerHTML = `
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Data</th><th>Horário</th><th>Descrição</th><th>Horas</th></tr></thead>
+            <thead><tr>
+              <th scope="col">ID</th><th scope="col">Funcionário</th><th scope="col">Data</th>
+              <th scope="col">Horário</th><th scope="col">Quantidade</th><th scope="col">Descrição</th>
+            </tr></thead>
             <tbody>${lancamentos.map(lancamento => {
-              const horario = `${String(lancamento.hora_inicio || "").slice(0, 5)} às ${String(lancamento.hora_fim || "").slice(0, 5)}`;
+              const inicio = String(lancamento.hora_inicio || "").slice(0, 5);
+              const fim = String(lancamento.hora_fim || "").slice(0, 5);
+              const horario = inicio && fim ? `${inicio} às ${fim}` : "—";
               return `<tr>
+                <td>#${esc(lancamento.id)}</td>
+                <td><strong>${esc(nomes.get(String(lancamento.funcionario_id)) || "Funcionário não encontrado")}</strong></td>
                 <td>${App.formatDate(lancamento.data)}</td>
                 <td>${esc(horario)}</td>
-                <td>${esc(lancamento.descricao || "")}</td>
                 <td>${duracao(Number(lancamento.minutos))}</td>
+                <td>${esc(lancamento.descricao || "—")}</td>
               </tr>`;
             }).join("")}</tbody>
           </table>
@@ -135,42 +165,34 @@ const BancoHorasPage = {
 
     async function carregar() {
       const atual = ++consulta;
-      const id = servidor.value;
-      servidorCarregado = "";
-      detalhes.hidden = true;
-      atualizar.hidden = !id;
-      estado.textContent = id ? "Carregando os lançamentos…" : "";
-      if (!id) return;
+      const funcionarioId = filtro.value;
+      estado.textContent = "Carregando registros…";
+      resumo.hidden = true;
+      extrato.replaceChildren();
       try {
-        const lancamentos = await BancoHoras.listarLancamentos(id);
+        const lancamentos = await BancoHoras.listarLancamentos(funcionarioId || undefined);
         if (atual !== consulta) return;
-        servidorCarregado = id;
-        resumo.innerHTML = [["Total de horas lançadas", duracao(BancoHoras.totalLancado(lancamentos))], ["Lançamentos", lancamentos.length]]
-          .map(([rotulo, valor]) => `<div class="card stat-card"><div><div class="stat-label">${rotulo}</div><div class="stat-value">${valor}</div></div></div>`)
-          .join("");
-        mostrarExtrato(lancamentos);
-        estado.textContent = "";
-        detalhes.hidden = false;
+        resumo.textContent = `${lancamentos.length} ${lancamentos.length === 1 ? "registro" : "registros"} · ${duracao(BancoHoras.totalLancado(lancamentos))}`;
+        resumo.hidden = false;
+        mostrarRegistros(lancamentos, funcionarioId);
       } catch (erro) {
-        if (atual === consulta) estado.textContent = `Não foi possível carregar o Banco de Horas. ${erro.message}`;
+        if (atual === consulta) estado.textContent = `Não foi possível carregar os registros. ${erro.message}`;
       }
     }
 
-    async function salvar(campos) {
-      if (gravando || !servidorCarregado) return;
-      const lancamento = { funcionario_id: servidorCarregado, ...campos };
+    async function salvar(lancamento) {
+      if (gravando) return;
       const chave = JSON.stringify(lancamento);
       const id = tentativa?.chave === chave ? tentativa.id : crypto.randomUUID();
       tentativa = { chave, id };
       gravando = true;
-      servidor.disabled = atualizar.disabled = true;
-      camposCredito.disabled = true;
+      novo.disabled = filtro.disabled = atualizar.disabled = camposCredito.disabled = true;
       estado.textContent = "Salvando lançamento…";
       try {
         await BancoHoras.gravarLancamento({ id, ...lancamento });
         tentativa = null;
-        credito.reset();
-        tempoCredito.textContent = "";
+        if (filtro.value) filtro.value = lancamento.funcionario_id;
+        fecharFormulario();
         App.toast("Horas lançadas no banco.");
         await carregar();
       } catch (erro) {
@@ -178,17 +200,25 @@ const BancoHorasPage = {
         App.toast(erro.message, "danger");
       } finally {
         gravando = false;
-        servidor.disabled = atualizar.disabled = false;
-        camposCredito.disabled = false;
+        novo.disabled = filtro.disabled = atualizar.disabled = camposCredito.disabled = false;
+        if (painelLancamento.hidden) novo.focus();
       }
     }
 
-    servidor.addEventListener("change", () => {
-      credito.reset();
-      tempoCredito.textContent = "";
-      void carregar();
-    });
+    if (nomes.has(servidorInicial)) filtro.value = servidorInicial;
+    filtro.addEventListener("change", () => void carregar());
     atualizar.addEventListener("click", () => void carregar());
+    novo.addEventListener("click", () => {
+      painelLancamento.hidden = false;
+      novo.setAttribute("aria-expanded", "true");
+      const funcionario = credito.elements.funcionario_id;
+      if (!funcionario.value) funcionario.value = filtro.value;
+      funcionario.focus();
+    });
+    document.getElementById("bancoCancelar").addEventListener("click", () => {
+      fecharFormulario();
+      novo.focus();
+    });
     credito.addEventListener("input", () => {
       const { hora_inicio, hora_fim } = credito.elements;
       const minutos = BancoHoras.duracao(hora_inicio.value, hora_fim.value);
@@ -196,10 +226,12 @@ const BancoHorasPage = {
     });
     credito.addEventListener("submit", evento => {
       evento.preventDefault();
+      if (gravando) return;
       const campos = Object.fromEntries(new FormData(credito));
       campos.descricao = campos.descricao.trim();
-      if (!App.dataValida(campos.data) || !BancoHoras.duracao(campos.hora_inicio, campos.hora_fim) || !campos.descricao) {
-        App.toast("Confira a data, informe um horário final posterior ao inicial e descreva o trabalho.", "warning");
+      if (!nomes.has(campos.funcionario_id) || !App.dataValida(campos.data)
+        || !BancoHoras.duracao(campos.hora_inicio, campos.hora_fim) || !campos.descricao) {
+        App.toast("Confira o funcionário, a data, os horários e a descrição do trabalho.", "warning");
         return;
       }
       void salvar(campos);

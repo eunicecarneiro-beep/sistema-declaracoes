@@ -473,6 +473,11 @@ const App = (() => {
       }
       path = url.pathname + url.search;
     }
+    if (recurso === "declaracoes" && method !== "POST") {
+      const url = new URL(path, SUPABASE_URL);
+      url.searchParams.set("tipo", "eq.horas");
+      path = url.pathname + url.search;
+    }
     const r = await requestInterno("/rest/v1" + path, options);
     if (!r.ok) throw erroHTTP(r);
     const texto = await r.text();
@@ -604,13 +609,10 @@ const App = (() => {
         id: String(x.id),
         funcionarioId: String(x.funcionario_id),
         tipo: x.tipo,
-        data: x.data,
-        dataInicial: x.data_inicial || x.data_inicio || x.data,
-        dataFinal: x.data_final || x.data_fim || x.data,
+        data: x.data || x.data_inicio || x.data_inicial || x.data_fim || x.data_final,
         horaInicial: x.hora_inicial,
         horaFinal: x.hora_final,
         quantidadeHoras: x.quantidade_horas,
-        quantidadeDias: x.quantidade_dias,
         observacoes: x.observacoes || x.descricao
       };
     }
@@ -658,17 +660,15 @@ const App = (() => {
       };
     }
     if (store === "declaracoes") {
+      if (x.tipo && x.tipo !== "horas") throw new Error("O sistema registra declarações de horas.");
       return {
         ...(x.id ? { id: safeId(x.id, store) } : {}),
         funcionario_id: safeId(x.funcionarioId ?? x.funcionario_id, "funcionarios"),
-        tipo: x.tipo,
-        data: x.data || null,
-        data_inicial: x.dataInicial || null,
-        data_final: x.dataFinal || null,
+        tipo: "horas",
+        data: x.data || x.dataInicial || null,
         hora_inicial: x.horaInicial || null,
         hora_final: x.horaFinal || null,
         quantidade_horas: x.quantidadeHoras || 0,
-        quantidade_dias: x.quantidadeDias || 0,
         observacoes: x.observacoes || null
       };
     }
@@ -757,12 +757,7 @@ const App = (() => {
     return {
       funcionarios: funcionarios.length,
       declaracoes: declaracoes.length,
-      horas: declaracoes.filter(
-        x => x.tipo === "horas"
-      ).length,
-      dias: declaracoes.filter(
-        x => x.tipo === "dias"
-      ).length,
+      horas: declaracoes.length,
       listaFuncionarios: funcionarios,
       listaDeclaracoes: declaracoes
     };
@@ -1104,7 +1099,6 @@ const DashboardPage = {
           <thead>
             <tr>
               <th>Funcionário</th>
-              <th>Tipo</th>
               <th>Data</th>
               <th>Quantidade</th>
             </tr>
@@ -1114,25 +1108,13 @@ const DashboardPage = {
               const f = mapa[
                 String(x.funcionarioId ?? x.funcionario_id)
               ];
-              const horas = String(x.tipo || "").toLowerCase() === "horas";
-              const qtd = horas
-                ? App.formatarDuracao(App.minutosDeHoras(x.quantidadeHoras ?? x.quantidade_horas))
-                : `${Number(
-                    x.quantidadeDias ?? x.quantidade_dias ?? 0
-                  )} dia(s)`;
+              const qtd = App.formatarDuracao(App.minutosDeHoras(x.quantidadeHoras ?? x.quantidade_horas));
               return `
                 <tr>
                   <td>
                     <strong>
                       ${App.escapeHTML(this.nomeFuncionario(f))}
                     </strong>
-                  </td>
-                  <td>
-                    <span class="badge ${
-                      horas ? "badge-hours" : "badge-days"
-                    }">
-                      ${horas ? "Horas" : "Dias"}
-                    </span>
                   </td>
                   <td>
                     ${App.formatDate(this.dataDeclaracao(x))}

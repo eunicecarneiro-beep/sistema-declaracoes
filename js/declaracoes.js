@@ -129,319 +129,65 @@ async function buscarDeclaracaoPorId(id) {
   return dados?.[0] || null;
 }
 
+function dataDaDeclaracao(declaracao) {
+  return declaracao?.data || declaracao?.data_inicio || declaracao?.data_inicial
+    || declaracao?.data_fim || declaracao?.data_final;
+}
+
 const DeclaracoesPage = {
-  tipoSelecionado: "todos",
-  /* ===================================================
-     INICIAR
-  =================================================== */
   async init() {
-    try { await App.requireRoles(["administrador", "secretaria"]); } catch(e) { App.toast(e.message, "danger"); return; }
     try {
+      await App.requireRoles(["administrador", "secretaria"]);
       const [declaracoes, funcionarios] = await Promise.all([
         buscarTodasDeclaracoes(),
         buscarFuncionariosDeclaracao()
       ]);
-      /* ===============================================
-         MAPA DOS FUNCIONÁRIOS
-      =============================================== */
-      const mapaFuncionarios =
-        {};
-      funcionarios.forEach(
-        funcionario => {
-          mapaFuncionarios[
-            String(
-              funcionario.id
-            )
-          ] =
-            funcionario;
-        }
-      );
-      /* ===============================================
-         LAYOUT
-      =============================================== */
-      App.layout(
-        "Declarações",
-        "Listagem de todas as declarações registradas",
-        `
+      const mapaFuncionarios = new Map(funcionarios.map(funcionario => [String(funcionario.id), funcionario]));
+      App.layout("Declarações", "Consulta de declarações de horas", `
         <div class="page-header">
-          <div>
-            <h2>
-              Lista de Declarações
-            </h2>
-            <p>
-              Gerencie e consulte os documentos de horas e dias.
-            </p>
-          </div>
+          <h2>Lista de Declarações de Horas</h2>
           <div class="actions no-print">
-            <a data-write
-              href="nova-declaracao.html"
-              class="btn btn-primary"
-            >
-              ＋ Nova Declaração
-            </a>
+            <a data-write href="nova-declaracao.html" class="btn btn-primary">＋ Nova Declaração</a>
           </div>
         </div>
         <div class="card panel">
           <div class="panel-header">
-            <h3>
-              Registros
-            </h3>
-            <span
-              id="totalListaDeclaracoes"
-              class="badge badge-hours"
-              role="status"
-            >
-              ${declaracoes.length}
-              no total
-            </span>
+            <h3>Registros</h3>
+            <span class="badge badge-hours">${declaracoes.length} no total</span>
           </div>
-          <div class="toolbar no-print">
-            <div class="form-group">
-              <label class="form-label" for="tipoListaDeclaracoes">Tipo de declaração</label>
-              <select class="select" id="tipoListaDeclaracoes" ${declaracoes.length ? "" : "disabled"}>
-                <option value="todos">Todas as declarações</option>
-                <option value="horas">Declarações de horas</option>
-                <option value="dias">Declarações de dias</option>
-              </select>
-            </div>
-          </div>
-          ${
-            declaracoes.length === 0
-              ?
-              `
-              <div class="empty">
-                <strong>
-                  Nenhuma declaração encontrada
-                </strong>
-                <p>
-                  Cadastre a primeira declaração.
-                </p>
-              </div>
-              `
-              :
-              `
-              <div class="empty" id="listaDeclaracoesSemResultados" hidden>Nenhuma declaração deste tipo encontrada.</div>
-              <div class="table-wrap" id="listaDeclaracoesTabela">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>
-                        ID
-                      </th>
-                      <th>
-                        Funcionário
-                      </th>
-                      <th>
-                        Tipo
-                      </th>
-                      <th>
-                        Data / Período
-                      </th>
-                      <th>
-                        Qtd.
-                      </th>
-                      <th>
-                        Anexo
-                      </th>
-                      <th>
-                        Observações
-                      </th>
-                      <th>
-                        Ações
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${
-                      declaracoes
-                        .map(
-                          declaracao => {
-                            const funcionario =
-                              mapaFuncionarios[
-                                String(
-                                  declaracao.funcionario_id
-                                )
-                              ];
-                            const horas =
-                              declaracao.tipo ===
-                              "horas";
-                            const dataInicial =
-                              declaracao.data_inicio ||
-                              declaracao.data_inicial ||
-                              declaracao.data ||
-                              declaracao.data_fim ||
-                              declaracao.data_final;
-                            const dataFinal =
-                              declaracao.data_fim ||
-                              declaracao.data_final ||
-                              dataInicial;
-                            const periodo =
-                              horas || dataInicial === dataFinal
-                                ?
-                                formatarDataDeclaracao(dataInicial)
-                                :
-                                `${formatarDataDeclaracao(
-                                  dataInicial
-                                )} até ${formatarDataDeclaracao(
-                                  dataFinal
-                                )}`;
-                            const dias = Number(declaracao.quantidade_dias) || 0;
-                            const quantidade = horas
-                              ? App.formatarDuracao(App.minutosDeHoras(declaracao.quantidade_horas))
-                              : `${dias} ${dias === 1 ? "dia" : "dias"}`;
-                            const idCodificado = App.escapeHTML(App.safeId(declaracao.id, "declaracoes"));
-                            return `
-                            <tr data-tipo-declaracao="${horas ? "horas" : "dias"}">
-                              <td>
-                                #${escaparDeclaracao(
-                                  declaracao.id
-                                )}
-                              </td>
-                              <td>
-                                <strong>
-                                  ${escaparDeclaracao(
-                                    funcionario?.nome_completo ||
-                                    "Funcionário não encontrado"
-                                  )}
-                                </strong>
-                              </td>
-                              <td>
-                                <span
-                                  class="badge ${
-                                    horas
-                                      ?
-                                      "badge-hours"
-                                      :
-                                      "badge-days"
-                                  }"
-                                >
-                                  ${
-                                    horas
-                                      ?
-                                      "Horas"
-                                      :
-                                      "Dias"
-                                  }
-                                </span>
-                              </td>
-                              <td>
-                                ${escaparDeclaracao(periodo)}
-                              </td>
-                              <td>
-                                ${quantidade}
-                              </td>
-                              <td>
-                                ${
-                                  declaracao.arquivo_url
-                                    ?
-                                    `
-                                    <button
-                                      type="button"
-                                      class="
-                                        badge
-                                        badge-hours
-                                      "
-                                      style="
-                                        border:none;
-                                        cursor:pointer;
-                                      "
-                                      data-acao-sistema="declaracao-anexo" data-id="${idCodificado}"
-                                    >
-                                      📎 Ver Anexo
-                                    </button>
-                                    `
-                                    :
-                                    `
-                                    <span
-                                      style="color:#888;"
-                                    >
-                                      Sem anexo
-                                    </span>
-                                    `
-                                }
-                              </td>
-                              <td>
-                                ${escaparDeclaracao(
-                                  declaracao.observacoes ||
-                                  declaracao.descricao ||
-                                  "—"
-                                )}
-                              </td>
-                              <td>
-                                <a data-write
-                                  href="nova-declaracao.html?id=${encodeURIComponent(
-                                    declaracao.id
-                                  )}"
-                                  class="
-                                    btn
-                                    btn-secondary
-                                    btn-sm
-                                  "
-                                >
-                                  Editar
-                                </a>
-                                <button data-admin
-                                  type="button"
-                                  class="
-                                    btn
-                                    btn-danger
-                                    btn-sm
-                                  "
-                                  data-acao-sistema="declaracao-excluir" data-id="${idCodificado}"
-                                >
-                                  Excluir
-                                </button>
-                              </td>
-                            </tr>
-                            `;
-                          }
-                        )
-                        .join("")
-                    }
-                  </tbody>
-                </table>
-              </div>
-              `
-          }
-        </div>
-        `
-      );
-      if (declaracoes.length) this.configurarFiltro();
+          ${declaracoes.length ? `
+            <div class="table-wrap">
+              <table>
+                <thead><tr>
+                  <th scope="col">ID</th><th scope="col">Funcionário</th>
+                  <th scope="col">Data</th><th scope="col">Quantidade</th><th scope="col">Anexo</th>
+                  <th scope="col">Observações</th><th scope="col">Ações</th>
+                </tr></thead>
+                <tbody>${declaracoes.map(declaracao => {
+                  const funcionario = mapaFuncionarios.get(String(declaracao.funcionario_id));
+                  const id = App.safeId(declaracao.id, "declaracoes");
+                  const idSeguro = escaparDeclaracao(id);
+                  return `<tr>
+                    <td>#${idSeguro}</td>
+                    <td><strong>${escaparDeclaracao(funcionario?.nome_completo || "Funcionário não encontrado")}</strong></td>
+                    <td>${formatarDataDeclaracao(dataDaDeclaracao(declaracao))}</td>
+                    <td>${App.formatarDuracao(App.minutosDeHoras(declaracao.quantidade_horas))}</td>
+                    <td>${declaracao.arquivo_url
+                      ? `<button type="button" class="btn btn-secondary btn-sm" data-acao-sistema="declaracao-anexo" data-id="${idSeguro}">Ver Anexo</button>`
+                      : "Sem anexo"}</td>
+                    <td>${escaparDeclaracao(declaracao.observacoes || declaracao.descricao || "—")}</td>
+                    <td>
+                      <a data-write class="btn btn-secondary btn-sm" href="nova-declaracao.html?id=${encodeURIComponent(id)}">Editar</a>
+                      <button data-admin type="button" class="btn btn-danger btn-sm" data-acao-sistema="declaracao-excluir" data-id="${idSeguro}">Excluir</button>
+                    </td>
+                  </tr>`;
+                }).join("")}</tbody>
+              </table>
+            </div>` : `<p class="empty">Nenhuma declaração de horas registrada.</p>`}
+        </div>`);
+    } catch (erro) {
+      App.toast(erro.message || "Erro ao carregar as declarações.", "danger");
     }
-    catch (erro) {
-      console.error(
-        "Erro ao carregar declarações:",
-        erro
-      );
-      App.toast(
-        erro.message ||
-        "Erro ao carregar as declarações.",
-        "danger"
-      );
-    }
-  },
-  configurarFiltro() {
-    const filtro = document.getElementById("tipoListaDeclaracoes");
-    const contador = document.getElementById("totalListaDeclaracoes");
-    const tabela = document.getElementById("listaDeclaracoesTabela");
-    const vazio = document.getElementById("listaDeclaracoesSemResultados");
-    const linhas = tabela.querySelectorAll("[data-tipo-declaracao]");
-    const atualizar = () => {
-      this.tipoSelecionado = filtro.value;
-      let visiveis = 0;
-      for (const linha of linhas) {
-        linha.hidden = filtro.value !== "todos" && linha.dataset.tipoDeclaracao !== filtro.value;
-        if (!linha.hidden) visiveis++;
-      }
-      tabela.hidden = visiveis === 0;
-      vazio.hidden = visiveis !== 0;
-      contador.textContent = filtro.value === "todos"
-        ? `${visiveis} no total`
-        : `${visiveis} de ${linhas.length}`;
-    };
-    filtro.value = this.tipoSelecionado;
-    filtro.addEventListener("change", atualizar);
-    atualizar();
   },
   /* ===================================================
      VER ANEXO
@@ -509,7 +255,7 @@ const DeclaracoesPage = {
       const resposta =
         await App.request(
           `/rest/v1/declaracoes` +
-          `?id=eq.${App.idFilter(id, "declaracoes")}`,
+          `?id=eq.${App.idFilter(id, "declaracoes")}&tipo=eq.horas`,
           {
             method:
               "DELETE",
@@ -592,6 +338,14 @@ const NovaDeclaracaoPage = {
           await buscarDeclaracaoPorId(
             id
           );
+        if (!declaracao) {
+          App.layout("Declarações", "Consulta de declarações de horas", `
+            <div class="card panel">
+              <p>Declaração de horas não encontrada.</p>
+              <a class="btn btn-secondary" href="declaracoes.html">Voltar às declarações</a>
+            </div>`);
+          return;
+        }
       }
       this.declaracaoAtual =
         declaracao;
@@ -603,9 +357,9 @@ const NovaDeclaracaoPage = {
       App.layout(
         editando
           ?
-          "Editar Declaração"
+          "Editar Declaração de Horas"
           :
-          "Nova Declaração",
+          "Nova Declaração de Horas",
         editando
           ?
           "Atualização dos dados da declaração"
@@ -617,109 +371,18 @@ const NovaDeclaracaoPage = {
             id="formDeclaracao"
             class="form"
           >
-            <div class="grid-2">
-              <div class="field">
-                <label
-                  for="funcionarioDeclaracao"
-                >
-                  Funcionário *
-                </label>
-                <select
-                  id="funcionarioDeclaracao"
-                  class="input"
-                  required
-                >
-                  <option value="">
-                    Selecione um funcionário...
-                  </option>
-                  ${
-                    this.funcionarios
-                      .map(
-                        funcionario => {
-                          const fid =
-                            Number(
-                              funcionario.id
-                            );
-                          if (
-                            !Number.isInteger(
-                              fid
-                            )
-                            ||
-                            fid <= 0
-                          ) {
-                            return "";
-                          }
-                          const selecionado =
-                            editando &&
-                            Number(
-                              declaracao.funcionario_id
-                            ) === fid
-                              ?
-                              "selected"
-                              :
-                              "";
-                          return `
-                          <option
-                            value="${escaparDeclaracao(fid)}"
-                            ${selecionado}
-                          >
-                            ${escaparDeclaracao(
-                              funcionario.nome_completo
-                            )}
-                            —
-                            ${escaparDeclaracao(
-                              funcionario.matricula ||
-                              ""
-                            )}
-                          </option>
-                          `;
-                        }
-                      )
-                      .join("")
-                  }
-                </select>
-              </div>
-              <div class="field">
-                <label
-                  for="tipoDeclaracao"
-                >
-                  Tipo de declaração *
-                </label>
-                <select
-                  id="tipoDeclaracao"
-                  class="input"
-                  required
-                >
-                  <option
-                    value="horas"
-                    ${
-                      editando &&
-                      declaracao.tipo ===
-                      "horas"
-                        ?
-                        "selected"
-                        :
-                        ""
-                    }
-                  >
-                    Declaração de Horas
-                  </option>
-                  <option
-                    value="dias"
-                    ${
-                      editando &&
-                      declaracao.tipo ===
-                      "dias"
-                        ?
-                        "selected"
-                        :
-                        ""
-                    }
-                  >
-                    Declaração de Dias
-                  </option>
-                </select>
-              </div>
+            <div class="field">
+              <label for="funcionarioDeclaracao">Funcionário *</label>
+              <select id="funcionarioDeclaracao" class="input" required>
+                <option value="">Selecione um funcionário...</option>
+                ${this.funcionarios.map(funcionario => {
+                  const idFuncionario = String(funcionario.id);
+                  const selecionado = String(declaracao?.funcionario_id ?? "") === idFuncionario;
+                  return `<option value="${escaparDeclaracao(idFuncionario)}" ${selecionado ? "selected" : ""}>
+                    ${escaparDeclaracao(funcionario.nome_completo || "Funcionário sem nome")}${funcionario.matricula ? ` — ${escaparDeclaracao(funcionario.matricula)}` : ""}
+                  </option>`;
+                }).join("")}
+              </select>
             </div>
             <div
               id="camposDeclaracao"
@@ -926,194 +589,32 @@ const NovaDeclaracaoPage = {
     }
     if (!quantidadeDigitada) calcular();
   },
-  configurarFormulario(
-    declaracao
-  ) {
-    const tipo =
-      document.getElementById(
-        "tipoDeclaracao"
-      );
-    const campos =
-      document.getElementById(
-        "camposDeclaracao"
-      );
-    /* ===============================================
-       RENDERIZAR
-    =============================================== */
-    const renderizar =
-      () => {
-        /* =============================================
-           HORAS
-        ============================================= */
-        if (
-          tipo.value ===
-          "horas"
-        ) {
-          const minutos = App.minutosDeHoras(declaracao?.quantidade_horas);
-          campos.innerHTML = `
-            <div class="field">
-              <label
-                for="dataDeclaracao"
-              >
-                Data *
-              </label>
-              <input
-                type="date"
-                id="dataDeclaracao"
-                class="input"
-                value="${escaparDeclaracao(declaracao?.data ||
-                  "")}"
-                required
-              >
-            </div>
-            <div class="field">
-              <label
-                for="horaInicialDeclaracao"
-              >
-                Horário inicial
-              </label>
-              <input
-                type="time"
-                id="horaInicialDeclaracao"
-                class="input"
-                value="${escaparDeclaracao(declaracao?.hora_inicial ||
-                  "")}"
-              >
-            </div>
-            <div class="field">
-              <label
-                for="horaFinalDeclaracao"
-              >
-                Horário final
-              </label>
-              <input
-                type="time"
-                id="horaFinalDeclaracao"
-                class="input"
-                value="${escaparDeclaracao(declaracao?.hora_final ||
-                  "")}"
-              >
-            </div>
-            <div class="field">
-              <label
-                for="quantidadeHorasDeclaracao"
-              >
-                Quantidade de horas
-              </label>
-              <input
-                type="text"
-                id="quantidadeHorasDeclaracao"
-                class="input"
-                placeholder="3h 40 min ou 30 min"
-                autocomplete="off"
-                spellcheck="false"
-                aria-describedby="duracaoDeclaracao"
-                value="${minutos ? App.formatarDuracao(minutos) : ""}"
-              >
-              <output id="duracaoDeclaracao" class="form-help" for="horaInicialDeclaracao horaFinalDeclaracao"></output>
-            </div>
-          `;
-          this.configurarCalculoHoras(campos);
-        }
-        /* =============================================
-           DIAS
-        ============================================= */
-        else {
-          campos.innerHTML = `
-            <div class="field">
-              <label
-                for="dataInicialDeclaracao"
-              >
-                Data inicial *
-              </label>
-              <input
-                type="date"
-                id="dataInicialDeclaracao"
-                class="input"
-                value="${escaparDeclaracao(declaracao?.data_inicio ||
-                  declaracao?.data_inicial ||
-                  declaracao?.data ||
-                  "")}"
-                required
-              >
-            </div>
-            <div class="field">
-              <label
-                for="dataFinalDeclaracao"
-              >
-                Data final
-              </label>
-              <input
-                type="date"
-                id="dataFinalDeclaracao"
-                class="input"
-                value="${escaparDeclaracao(declaracao?.data_fim ||
-                  declaracao?.data_final ||
-                  "")}"
-              >
-            </div>
-            <div class="field">
-              <label
-                for="quantidadeDiasDeclaracao"
-              >
-                Quantidade de dias
-              </label>
-              <input
-                type="number"
-                id="quantidadeDiasDeclaracao"
-                class="input"
-                min="1"
-                step="1"
-                value="${escaparDeclaracao(declaracao?.quantidade_dias ??
-                  "")}"
-              >
-            </div>
-          `;
-        }
-        /* =============================================
-           DATA PADRÃO
-        ============================================= */
-        const campoData =
-          document.getElementById(
-            "dataDeclaracao"
-          )
-          ||
-          document.getElementById(
-            "dataInicialDeclaracao"
-          );
-        if (
-          campoData &&
-          !campoData.value
-        ) {
-          campoData.value =
-            new Date()
-              .toISOString()
-              .slice(
-                0,
-                10
-              );
-        }
-      };
-    tipo.addEventListener(
-      "change",
-      renderizar
-    );
-    renderizar();
-    /* ===============================================
-       SUBMIT
-    =============================================== */
-    document
-      .getElementById(
-        "formDeclaracao"
-      )
-      .addEventListener(
-        "submit",
-        evento =>
-          this.salvar(
-            evento,
-            declaracao
-          )
-      );
+  configurarFormulario(declaracao) {
+    const campos = document.getElementById("camposDeclaracao");
+    const minutos = App.minutosDeHoras(declaracao?.quantidade_horas);
+    const hoje = new Intl.DateTimeFormat("en-CA", { dateStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date());
+    campos.innerHTML = `
+      <div class="field">
+        <label for="dataDeclaracao">Data *</label>
+        <input type="date" id="dataDeclaracao" class="input" value="${escaparDeclaracao(dataDaDeclaracao(declaracao) || hoje)}" required>
+      </div>
+      <div class="field">
+        <label for="horaInicialDeclaracao">Horário inicial</label>
+        <input type="time" id="horaInicialDeclaracao" class="input" value="${escaparDeclaracao(declaracao?.hora_inicial || "")}">
+      </div>
+      <div class="field">
+        <label for="horaFinalDeclaracao">Horário final</label>
+        <input type="time" id="horaFinalDeclaracao" class="input" value="${escaparDeclaracao(declaracao?.hora_final || "")}">
+      </div>
+      <div class="field">
+        <label for="quantidadeHorasDeclaracao">Quantidade de horas</label>
+        <input type="text" id="quantidadeHorasDeclaracao" class="input" placeholder="3h 40 min ou 30 min"
+          autocomplete="off" spellcheck="false" aria-describedby="duracaoDeclaracao"
+          value="${minutos ? App.formatarDuracao(minutos) : ""}">
+        <output id="duracaoDeclaracao" class="form-help" for="horaInicialDeclaracao horaFinalDeclaracao"></output>
+      </div>`;
+    this.configurarCalculoHoras(campos);
+    document.getElementById("formDeclaracao").addEventListener("submit", evento => this.salvar(evento, declaracao));
   },
   /* ===================================================
      SALVAR
@@ -1143,10 +644,6 @@ const NovaDeclaracaoPage = {
       );
       return;
     }
-    const tipo =
-      document.getElementById(
-        "tipoDeclaracao"
-      ).value;
     const observacoes =
       document.getElementById(
         "observacoesDeclaracao"
@@ -1171,45 +668,28 @@ const NovaDeclaracaoPage = {
     let novoArquivoEnviado =
       null;
     try {
-      const campo = id => document.getElementById(id)?.value || "";
-      if (!["horas", "dias"].includes(tipo)) throw new Error("Tipo de declaração inválido.");
+      const campo = id => document.getElementById(id).value;
       if (!this.funcionarios.some(f => String(f.id) === funcionarioId)) throw new Error("Selecione um servidor do cadastro.");
       if (observacoes.length > 10000) throw new Error("Observações devem ter até 10.000 caracteres.");
-      let periodo;
-      if (tipo === "horas") {
-        const data = campo("dataDeclaracao");
-        if (!App.dataValida(data)) throw new Error("Informe uma data válida.");
-        const inicio = document.getElementById("horaInicialDeclaracao");
-        const fim = document.getElementById("horaFinalDeclaracao");
-        if ((inicio.value || fim.value) && !(fim.valueAsNumber > inicio.valueAsNumber)) {
-          throw new Error("Confira os horários de início e fim.");
-        }
-        const minutos = this.lerMinutosDeclaracao(campo("quantidadeHorasDeclaracao"));
-        if (!minutos) throw new Error("Informe uma duração entre 1 min e 24h, como 3h 40 min ou 30 min.");
-        const horasAnteriores = Number(declaracaoAntiga?.quantidade_horas);
-        const horas = horasAnteriores <= 24 && App.minutosDeHoras(horasAnteriores) === minutos
-          ? horasAnteriores
-          : minutos / 60;
-        periodo = {
-          data,
-          hora_inicial: inicio.value || null,
-          hora_final: fim.value || null,
-          quantidade_horas: horas
-        };
-      } else {
-        const inicio = campo("dataInicialDeclaracao"), fim = campo("dataFinalDeclaracao") || inicio;
-        const dias = Number(campo("quantidadeDiasDeclaracao") || 1);
-        if (!App.dataValida(inicio) || !App.dataValida(fim) || fim < inicio) throw new Error("Confira as datas inicial e final.");
-        if (!Number.isSafeInteger(dias) || dias < 1 || dias > 3660) throw new Error("Informe uma quantidade de dias entre 1 e 3660.");
-        periodo = {
-          data: inicio,
-          data_inicio: inicio,
-          data_fim: fim,
-          data_inicial: inicio,
-          data_final: fim,
-          quantidade_dias: dias
-        };
+      const data = campo("dataDeclaracao");
+      if (!App.dataValida(data)) throw new Error("Informe uma data válida.");
+      const inicio = document.getElementById("horaInicialDeclaracao");
+      const fim = document.getElementById("horaFinalDeclaracao");
+      if ((inicio.value || fim.value) && !(fim.valueAsNumber > inicio.valueAsNumber)) {
+        throw new Error("Confira os horários de início e fim.");
       }
+      const minutos = this.lerMinutosDeclaracao(campo("quantidadeHorasDeclaracao"));
+      if (!minutos) throw new Error("Informe uma duração entre 1 min e 24h, como 3h 40 min ou 30 min.");
+      const horasAnteriores = Number(declaracaoAntiga?.quantidade_horas);
+      const horas = horasAnteriores <= 24 && App.minutosDeHoras(horasAnteriores) === minutos
+        ? horasAnteriores
+        : minutos / 60;
+      const periodo = {
+        data,
+        hora_inicial: inicio.value || null,
+        hora_final: fim.value || null,
+        quantidade_horas: horas
+      };
       /* =============================================
          ARQUIVO ANTIGO
       ============================================= */
@@ -1262,44 +742,14 @@ const NovaDeclaracaoPage = {
          DADOS
       ============================================= */
       const dados = {
-        funcionario_id:
-          funcionarioId,
-        tipo:
-          tipo,
-        data:
-          null,
-        data_inicio:
-          null,
-        data_fim:
-          null,
-        data_inicial:
-          null,
-        data_final:
-          null,
-        hora_inicial:
-          null,
-        hora_final:
-          null,
-        quantidade_horas:
-          0,
-        quantidade_dias:
-          0,
-        observacoes:
-          observacoes
-          ||
-          null,
-        descricao:
-          observacoes
-          ||
-          null,
-        arquivo_url:
-          arquivoUrl,
-        arquivo_nome:
-          arquivoNome,
-        tipo_arquivo:
-          tipoArquivo,
-        tamanho_arquivo:
-          tamanhoArquivo,
+        funcionario_id: funcionarioId,
+        tipo: "horas",
+        observacoes: observacoes || null,
+        descricao: observacoes || null,
+        arquivo_url: arquivoUrl,
+        arquivo_nome: arquivoNome,
+        tipo_arquivo: tipoArquivo,
+        tamanho_arquivo: tamanhoArquivo,
         ...periodo
       };
       botao.textContent =
@@ -1343,7 +793,7 @@ const NovaDeclaracaoPage = {
         const resposta =
           await App.request(
             `/rest/v1/declaracoes` +
-            `?id=eq.${App.idFilter(declaracaoAntiga.id, "declaracoes")}`,
+            `?id=eq.${App.idFilter(declaracaoAntiga.id, "declaracoes")}&tipo=eq.horas`,
             {
               method:
                 "PATCH",
