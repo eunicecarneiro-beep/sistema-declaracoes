@@ -2,22 +2,12 @@
 
 const BancoHoras = {
   tabela: "banco_horas_movimentos",
-  formatar(minutos) {
-    const horas = Math.floor(minutos / 60);
-    const resto = minutos % 60;
-    if (horas === 0 && resto > 0) return `${resto}min`;
-    return resto ? `${horas}h ${String(resto).padStart(2, "0")}min` : `${horas}h`;
-  },
   duracao(inicio, fim) {
     const horario = /^([01]\d|2[0-3]):([0-5]\d)$/;
     const ini = inicio.match(horario);
     const final = fim.match(horario);
     if (!ini || !final) return 0;
     return Math.max(0, (Number(final[1]) - Number(ini[1])) * 60 + Number(final[2]) - Number(ini[2]));
-  },
-  totalDeclaracao(declaracao) {
-    const minutos = Math.round(Number(declaracao.quantidade_horas) * 60);
-    return Number.isSafeInteger(minutos) && minutos > 0 ? minutos : 0;
   },
   resumir(movimentos) {
     const porDeclaracao = new Map();
@@ -68,7 +58,7 @@ const BancoHorasPage = {
     const hoje = new Intl.DateTimeFormat("en-CA", { dateStyle: "short", timeZone: "America/Sao_Paulo" })
       .format(new Date());
     const esc = App.escapeHTML;
-    const duracao = minutos => BancoHoras.formatar(minutos);
+    const duracao = App.formatarDuracao;
 
     App.layout("Banco de Horas", "Lançamentos e compensações por servidor", `
       <div class="banco-horas-fluxo">
@@ -226,7 +216,7 @@ const BancoHorasPage = {
         const totais = BancoHoras.resumir(movimentos);
         const declaracoes = new Map();
         for (const doc of documentos) {
-          const total = BancoHoras.totalDeclaracao(doc);
+          const total = App.minutosDeHoras(doc.quantidade_horas);
           if (!total) continue;
           const compensado = totais.porDeclaracao.get(String(doc.id)) || 0;
           const aberto = Math.max(0, total - compensado);

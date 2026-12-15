@@ -91,6 +91,20 @@ await test('Retorno do login continua recusando endereços externos e páginas f
     s.context.value = value; assert.equal(vm.runInContext('destinoLogin(value)', s.context), 'index.html', value);
   }
 });
+await test('Duração converte horas decimais antigas e aceita horas e minutos no formulário', () => {
+  const { context } = setup('/nova-declaracao');
+  vm.runInContext(code('declaracoes.js'), context);
+  const formatar = vm.runInContext('horas => App.formatarDuracao(App.minutosDeHoras(horas))', context);
+  assert.equal(formatar(3.67), '3h 40 min');
+  assert.equal(formatar(0.5), '30 min');
+  assert.equal(formatar(4), '4h');
+  assert.equal(formatar(1.0833333333333333), '1h 05 min');
+  const ler = vm.runInContext('valor => NovaDeclaracaoPage.lerMinutosDeclaracao(valor)', context);
+  for (const [valor, total] of [['3h 40 min', 220], ['30min', 30], ['0,5', 30], ['4', 240], ['24h', 1440]]) {
+    assert.equal(ler(valor), total, valor);
+  }
+  for (const valor of ['', '2h 60 min', '24h 01 min', '24.01', '-30 min']) assert.equal(ler(valor), 0, valor);
+});
 await test('Build publica arquivos do site e exclui SQL, testes, documentação e Git', () => {
   execFileSync(process.execPath, [path.join(root, 'scripts/build-cloudflare.mjs')], { stdio: 'pipe' });
   const dir = path.join(root, 'dist');
