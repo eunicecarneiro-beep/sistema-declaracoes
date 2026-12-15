@@ -600,7 +600,7 @@ const App = (() => {
         horaFinal: x.hora_final,
         quantidadeHoras: x.quantidade_horas,
         quantidadeDias: x.quantidade_dias,
-        observacoes: x.observacoes
+        observacoes: x.observacoes || x.descricao
       };
     }
     if (store === "faltas") {
