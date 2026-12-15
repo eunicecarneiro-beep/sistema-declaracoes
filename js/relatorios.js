@@ -1,7 +1,6 @@
 const RelatoriosPage = {
   tipos: {
     horas: { rotulo: "Horas", classe: "badge-hours" },
-    dias: { rotulo: "Dias", classe: "badge-days" },
     lancamento: { rotulo: "Lançamento", classe: "badge-success" }
   },
   async init() {
@@ -15,7 +14,7 @@ const RelatoriosPage = {
     const registrosDeclaracoes = declaracoes.map(d => ({
       ...d,
       origem: "declaracao",
-      dataReferencia: d.data || d.dataInicial || d.dataFinal || "",
+      dataReferencia: d.data || "",
       minutosDeclarados: App.minutosDeHoras(d.quantidadeHoras)
     }));
     const registrosBanco = lancamentos.map(lancamento => ({
@@ -24,8 +23,6 @@ const RelatoriosPage = {
       origem: "banco",
       tipo: "lancamento",
       dataReferencia: lancamento.data,
-      dataInicial: lancamento.data,
-      dataFinal: lancamento.data,
       horaInicial: lancamento.hora_inicio,
       horaFinal: lancamento.hora_fim,
       observacoes: lancamento.descricao || "",
@@ -274,11 +271,7 @@ const RelatoriosPage = {
               id="filtroTipo"
             >
               <option value="todos">Todos os tipos</option>
-              <optgroup label="Declarações">
-                <option value="declaracao">Todas as declarações</option>
-                <option value="horas">Declarações de horas</option>
-                <option value="dias">Declarações de dias</option>
-              </optgroup>
+              <option value="declaracao">Declarações de horas</option>
               <option value="banco">Banco de Horas</option>
             </select>
           </div>
@@ -574,7 +567,7 @@ const RelatoriosPage = {
     return registros.filter(registro => {
       if (idsPesquisa && !idsPesquisa.has(registro.funcionarioId)) return false;
       if (funcionarioId !== "todos" && registro.funcionarioId !== funcionarioId) return false;
-      if (tipo !== "todos" && tipo !== registro.origem && tipo !== registro.tipo) return false;
+      if (tipo !== "todos" && tipo !== registro.origem) return false;
       const data = registro.dataReferencia;
       return !data || ((!inicio || data >= inicio) && (!fim || data <= fim));
     });
@@ -622,13 +615,8 @@ const RelatoriosPage = {
     const f = this.state.funcionariosPorId.get(registro.funcionarioId);
     const tipo = this.tipos[registro.tipo] || {};
     const esc = App.escapeHTML;
-    const qtd = registro.origem === "banco" ? App.formatarDuracao(registro.minutos)
-      : registro.tipo === "horas" ? App.formatarDuracao(registro.minutosDeclarados)
-        : `${Number(registro.quantidadeDias) || 0} dia(s)`;
-    const periodo = registro.tipo === "dias" && registro.dataInicial && registro.dataFinal
-      && registro.dataInicial !== registro.dataFinal
-      ? `${App.formatDate(registro.dataInicial)} até ${App.formatDate(registro.dataFinal)}`
-      : App.formatDate(registro.dataReferencia);
+    const qtd = App.formatarDuracao(registro.origem === "banco" ? registro.minutos : registro.minutosDeclarados);
+    const data = App.formatDate(registro.dataReferencia);
     const inicio = String(registro.horaInicial || "").slice(0, 5);
     const fim = String(registro.horaFinal || "").slice(0, 5);
     const horario = inicio && fim ? `${inicio} às ${fim}` : inicio || fim;
@@ -637,7 +625,7 @@ const RelatoriosPage = {
       <td>${esc(f?.cargo || "—")} / ${esc(f?.setor || "—")}</td>
       <td>${this.origem(registro)}</td>
       <td><span class="badge ${tipo.classe || ""}">${tipo.rotulo || "—"}</span></td>
-      <td>${periodo}${horario ? `<span class="rel-horario">${esc(horario)}</span>` : ""}</td>
+      <td>${data}${horario ? `<span class="rel-horario">${esc(horario)}</span>` : ""}</td>
       <td><strong>${qtd}</strong></td>
       <td class="rel-detalhe">${esc(registro.observacoes || "—")}</td>
     </tr>`;
@@ -647,8 +635,7 @@ const RelatoriosPage = {
     const registros = this.getOrderedFiltered();
     const declaracoes = registros.filter(registro => registro.origem === "declaracao");
     const lancamentos = registros.filter(registro => registro.origem === "banco");
-    const minutos = declaracoes.reduce((total, d) => total + (d.tipo === "horas" ? d.minutosDeclarados : 0), 0);
-    const dias = declaracoes.reduce((total, d) => total + (d.tipo === "dias" ? Number(d.quantidadeDias) || 0 : 0), 0);
+    const minutos = declaracoes.reduce((total, d) => total + d.minutosDeclarados, 0);
     const funcionarios = new Set(declaracoes.map(d => d.funcionarioId)).size;
     const container = document.getElementById("relatorioResultados");
     if (!container) return;
@@ -656,10 +643,9 @@ const RelatoriosPage = {
     container.innerHTML = `
       <p class="rel-filtros-impressao">${App.escapeHTML(this.filtrosImpressao())}</p>
       <div class="rel-resumos">
-        ${this.painelResumo("Declarações", [
+        ${this.painelResumo("Declarações de horas", [
           ["Total de declarações", declaracoes.length],
           ["Horas declaradas", App.formatarDuracao(minutos)],
-          ["Dias declarados", `${dias} dia(s)`],
           ["Funcionários com declarações", funcionarios]
         ])}
         ${this.painelResumo("Banco de Horas", [
@@ -677,7 +663,7 @@ const RelatoriosPage = {
             <table>
               <thead><tr>
                 <th scope="col">Funcionário</th><th scope="col">Cargo / Setor</th>
-                <th scope="col">Origem</th><th scope="col">Tipo</th><th scope="col">Data / Período</th>
+                <th scope="col">Origem</th><th scope="col">Tipo</th><th scope="col">Data</th>
                 <th scope="col">Quantidade</th><th scope="col">Detalhes</th>
               </tr></thead>
               <tbody>${registros.map(registro => this.linhaTabela(registro)).join("")}</tbody>
@@ -702,12 +688,10 @@ const RelatoriosPage = {
     const rows = registros.map(registro => {
       const f = this.state.funcionariosPorId.get(registro.funcionarioId);
       const banco = registro.origem === "banco";
-      const quantidade = banco ? App.formatarDuracao(registro.minutos)
-        : registro.tipo === "horas" ? App.formatarDuracao(registro.minutosDeclarados)
-          : `${Number(registro.quantidadeDias) || 0}d`;
+      const quantidade = App.formatarDuracao(banco ? registro.minutos : registro.minutosDeclarados);
       const campos = [
         f?.nome || "", f?.cargo || "", f?.setor || "", registro.tipo || "",
-        registro.dataInicial || registro.dataReferencia, registro.dataFinal || "", quantidade, registro.observacoes || "",
+        registro.dataReferencia, registro.dataReferencia, quantidade, registro.observacoes || "",
         this.origem(registro), String(registro.horaInicial || "").slice(0, 5), String(registro.horaFinal || "").slice(0, 5),
         banco ? registro.minutos : "", registro.id
       ];

@@ -6,22 +6,15 @@
 .banco-horas-fluxo [hidden] {
   display: none;
 }
-.banco-horas-servidor {
-  display: flex;
+.banco-horas-fluxo > .page-header {
+  margin-bottom: 0;
+}
+.banco-horas-filtros {
   align-items: flex-end;
-  gap: 12px;
 }
-.banco-horas-servidor .form-group {
-  flex: 1;
+.banco-horas-filtros .form-group {
+  width: min(380px, 100%);
   min-width: 0;
-}
-.banco-horas-resumo {
-  margin: 0;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.banco-horas-resumo .stat-card:first-child {
-  border-color: #8db2f7;
-  background: var(--info-bg);
 }
 .banco-horas-lancamento fieldset {
   border: 0;
@@ -33,6 +26,9 @@
   opacity: .65;
   cursor: default;
 }
+.banco-horas-lancamento output:empty {
+  display: none;
+}
 .banco-horas-estado {
   margin: 0;
   color: var(--muted);
@@ -40,28 +36,16 @@
 .banco-horas-estado:empty {
   display: none;
 }
-.banco-horas-extrato table {
-  min-width: 515px;
+.banco-horas-registros table {
+  min-width: 760px;
 }
-.banco-horas-extrato td:nth-child(3) {
+.banco-horas-registros td:first-child {
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
-.banco-horas-extrato td:last-child {
+.banco-horas-registros td:nth-child(5) {
   white-space: nowrap;
 }
-@media (max-width: 600px) {
-  .banco-horas-resumo {
-    grid-template-columns: 1fr;
-  }
-  .banco-horas-resumo .stat-card {
-    padding: 14px 18px;
-  }
-  .banco-horas-resumo .stat-value {
-    font-size: 23px;
-  }
-  .banco-horas-servidor {
-    align-items: stretch;
-    flex-direction: column;
-  }
+.banco-horas-registros td:last-child {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
