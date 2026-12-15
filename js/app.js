@@ -59,6 +59,12 @@ const App = (() => {
       label: "Declarações"
     },
     {
+      key: "banco-horas",
+      href: "banco-horas.html",
+      icon: "◷",
+      label: "Banco de Horas"
+    },
+    {
       key: "nova-declaracao",
       href: "nova-declaracao.html",
       icon: "＋",
@@ -277,7 +283,7 @@ const App = (() => {
   /* AUTENTICAÇÃO E REQUISIÇÕES. O banco aplica as permissões reais. */
   const PERFIS = ["administrador", "secretaria", "consulta"];
   const ESCRITA = ["administrador", "secretaria"];
-  const TABELAS = new Set(["funcionarios", "declaracoes", "faltas", "agenda", "usuarios_perfis", "acessos"]);
+  const TABELAS = new Set(["funcionarios", "declaracoes", "banco_horas_movimentos", "faltas", "agenda", "usuarios_perfis", "acessos"]);
   const RPCS = new Set(["ec_registrar_acesso", "ec_atualizar_acesso", "ec_servidores_consulta"]);
   let renovacao = null;
   let verificacao = null;
@@ -715,6 +721,18 @@ const App = (() => {
     }
     throw new Error("Há muitos registros. Aplique filtros no servidor antes de continuar.");
   }
+  async function listarRest(tabela, select, order, filtros = {}) {
+    const parametros = new URLSearchParams({ select, order, ...filtros, limit: "500" });
+    const linhas = [];
+    for (let offset = 0; offset < 50000; offset += 500) {
+      parametros.set("offset", offset);
+      const pagina = await api(`/${tabela}?${parametros}`);
+      if (!Array.isArray(pagina)) throw new Error("Resposta inválida do banco.");
+      linhas.push(...pagina);
+      if (pagina.length < 500) return linhas;
+    }
+    throw new Error("Há muitos registros. Aplique filtros no servidor.");
+  }
   async function remove(store, key) {
     await requireRoles(["administrador"]);
     const id = idFilter(key, store);
@@ -756,6 +774,7 @@ const App = (() => {
     seedDemoData: async () => {},
     uid: generateId,
     rest: api,
+    listarRest,
     getSession: authGetSession,
     getCurrentPageFile,
     getProfile: authGetProfile,
@@ -782,7 +801,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     setInterval(() => App.atualizarAtividade(), 60000);
   } catch (e) {
     App.toast(e.message, "danger");
-    if (!authToken()) location.replace("login.html");
   }
 });
 window.addEventListener("pageshow", e => {

@@ -8,7 +8,7 @@ const LOGIN_ACCESS_KEY = "eunice_access_id";
 const LOGIN_DOMAIN = "eunicecarneiro.local";
 const LOGIN_PAGINAS = new Set([
   "index.html", "funcionarios.html", "funcionario.html", "novo-funcionario.html",
-  "declaracoes.html", "nova-declaracao.html", "faltas.html", "agenda.html",
+  "declaracoes.html", "banco-horas.html", "nova-declaracao.html", "faltas.html", "agenda.html",
   "relatorios.html", "documentos-servidores.html"
 ]);
 let loginOcupado = false;

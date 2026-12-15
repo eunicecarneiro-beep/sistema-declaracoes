@@ -1565,9 +1565,11 @@ const FuncionarioPage = {
       App.layout(
         "Detalhes do Funcionário",
         "Ficha cadastral completa e edição dos dados",
-        this.form(
-          funcionario
-        )
+        `<div class="page-header">
+          <div><h2>${this.esc(funcionario.nome)}</h2></div>
+          <a class="btn btn-secondary" href="banco-horas.html?servidor=${encodeURIComponent(funcionario.id)}">Banco de Horas</a>
+        </div>
+        ${this.form(funcionario)}`
       );
       document
         .getElementById(

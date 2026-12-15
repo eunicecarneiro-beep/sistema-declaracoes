@@ -122,18 +122,8 @@ async function excluirArquivoDeclaracao(valor) {
   const r = await App.request(`/storage/v1/object/${DECL_BUCKET}`, { method: "DELETE", body: JSON.stringify({ prefixes: [caminho] }) });
   if (!r.ok) throw App.erroHTTP(r);
 }
-async function listarDadosDeclaracao(tabela, select, order) {
-  const linhas = [];
-  for (let offset = 0; offset < 50000; offset += 500) {
-    const pagina = await App.rest(`/${tabela}?select=${select}&order=${order}&limit=500&offset=${offset}`);
-    if (!Array.isArray(pagina)) throw new Error("Resposta inválida do banco.");
-    linhas.push(...pagina);
-    if (pagina.length < 500) return linhas;
-  }
-  throw new Error("Há muitos registros. Aplique filtros no servidor.");
-}
-async function buscarFuncionariosDeclaracao() { return listarDadosDeclaracao("funcionarios", "id,nome_completo,matricula", "nome_completo.asc,id.asc"); }
-async function buscarTodasDeclaracoes() { return listarDadosDeclaracao("declaracoes", "*", "data.desc.nullslast,id.asc"); }
+async function buscarFuncionariosDeclaracao() { return App.listarRest("funcionarios", "id,nome_completo,matricula", "nome_completo.asc,id.asc"); }
+async function buscarTodasDeclaracoes() { return App.listarRest("declaracoes", "*", "data.desc.nullslast,id.asc"); }
 async function buscarDeclaracaoPorId(id) {
   const dados = await App.rest(`/declaracoes?id=eq.${App.idFilter(id, "declaracoes")}&select=*&limit=1`);
   return dados?.[0] || null;
@@ -148,11 +138,14 @@ const DeclaracoesPage = {
     try {
       const [
         declaracoes,
-        funcionarios
+        funcionarios,
+        compensacoes
       ] = await Promise.all([
         buscarTodasDeclaracoes(),
-        buscarFuncionariosDeclaracao()
+        buscarFuncionariosDeclaracao(),
+        BancoHoras.listarCompensacoes().catch(() => null)
       ]);
+      const compensadas = compensacoes && BancoHoras.resumir(compensacoes).porDeclaracao;
       /* ===============================================
          MAPA DOS FUNCIONÁRIOS
       =============================================== */
@@ -264,6 +257,13 @@ const DeclaracoesPage = {
                             const horas =
                               declaracao.tipo ===
                               "horas";
+                            const minutos = horas ? BancoHoras.totalDeclaracao(declaracao) : 0;
+                            const abatidas = compensadas?.get(String(declaracao.id)) || 0;
+                            const quitada = minutos > 0 && abatidas >= minutos;
+                            let situacao = "Compensação indisponível";
+                            if (compensadas) {
+                              situacao = quitada ? "Quitada" : `${BancoHoras.formatar(Math.max(0, minutos - abatidas))} em aberto`;
+                            }
                             const dataInicial =
                               declaracao.data_inicio ||
                               declaracao.data_inicial ||
@@ -275,9 +275,7 @@ const DeclaracoesPage = {
                             const periodo =
                               horas
                                 ?
-                                formatarDataDeclaracao(
-                                  declaracao.data
-                                )
+                                formatarDataDeclaracao(dataInicial)
                                 :
                                 `${formatarDataDeclaracao(
                                   dataInicial
@@ -287,10 +285,7 @@ const DeclaracoesPage = {
                             const quantidade =
                               horas
                                 ?
-                                `${Number(
-                                  declaracao.quantidade_horas ||
-                                  0
-                                )}h`
+                                BancoHoras.formatar(minutos)
                                 :
                                 `${Number(
                                   declaracao.quantidade_dias ||
@@ -336,6 +331,7 @@ const DeclaracoesPage = {
                               </td>
                               <td>
                                 ${quantidade}
+                                ${minutos > 0 ? `<div style="margin-top:5px"><span class="badge ${quitada ? "badge-success" : "badge-hours"}">${situacao}</span></div>` : ""}
                               </td>
                               <td>
                                 ${
@@ -387,7 +383,11 @@ const DeclaracoesPage = {
                                 >
                                   Editar
                                 </a>
-                                <button data-admin
+                                ${minutos > 0 ? `<a data-write class="btn btn-secondary btn-sm"
+                                  href="banco-horas.html?servidor=${encodeURIComponent(declaracao.funcionario_id)}&amp;declaracao=${encodeURIComponent(declaracao.id)}">
+                                  ${quitada ? "Ver compensação" : "Compensar"}
+                                </a>` : ""}
+                                ${!abatidas ? `<button data-admin
                                   type="button"
                                   class="
                                     btn
@@ -397,7 +397,7 @@ const DeclaracoesPage = {
                                   data-acao-sistema="declaracao-excluir" data-id="${idCodificado}"
                                 >
                                   Excluir
-                                </button>
+                                </button>` : ""}
                               </td>
                             </tr>
                             `;
