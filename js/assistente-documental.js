@@ -125,6 +125,87 @@
     for(const m of n.matchAll(/\b(hoje|ontem|amanha)\b/g))inserir(m,new Date(Date.parse(hoje+'T12:00:00Z')+(m[1]==='hoje'?0:m[1]==='ontem'?-1:1)*86400000).toISOString().slice(0,10));
     return lista.sort((a,b)=>a.index-b.index);
   }
+  const NUMEROS_CALENDARIO = {
+    um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6,
+    sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12
+  };
+  const QUANTIDADE_CALENDARIO = '(\\d{1,3}|' + Object.keys(NUMEROS_CALENDARIO).join('|') + ')';
+  const UNIDADE_CALENDARIO = '(anos?|mes(?:es)?)';
+  const EXPRESSAO_CALENDARIO = QUANTIDADE_CALENDARIO + '\\s+' + UNIDADE_CALENDARIO +
+    '(?:\\s+e\\s+' + QUANTIDADE_CALENDARIO + '\\s+mes(?:es)?)?\\b';
+
+  function prazoCalendario(texto, campo = false) {
+    const prefixo = campo ? '^\\s*(?:mais\\s+)?' :
+      '\\b(?:(?:por|durante)\\s+(?:mais\\s+)?|(?:prazo|periodo|duracao)(?: solicitado)?' +
+      '(?:\\s*:\\s*|\\s+(?:de|para)\\s+)(?:mais\\s+)?|mais\\s+)';
+    const normalizado = normalizar(texto);
+    const encontrados = [...normalizado.matchAll(new RegExp(prefixo + EXPRESSAO_CALENDARIO, 'g'))];
+    if (encontrados.length !== 1) return null;
+    const [trecho, quantidade, unidade, mesesAdicionais] = encontrados[0];
+    const inicio = encontrados[0].index;
+    const fim = inicio + trecho.length;
+    const resto = normalizado.slice(fim);
+    if ((campo && resto.trim()) || new RegExp('^\\s+e\\s+(?:mei[oa]\\b|' + QUANTIDADE_CALENDARIO + '\\s+(?:anos?|mes(?:es)?|dias?)\\b)').test(resto)) return null;
+    const principal = NUMEROS_CALENDARIO[quantidade] || Number(quantidade);
+    const adicionais = mesesAdicionais ? NUMEROS_CALENDARIO[mesesAdicionais] || Number(mesesAdicionais) : 0;
+    const meses = principal * (unidade.startsWith('ano') ? 12 : 1) + adicionais;
+    if (!principal || !meses || meses > 120) return null;
+    return { inicio, fim, meses, descricao: principal + (unidade.startsWith('ano') ? (principal === 1 ? ' ano' : ' anos') : (principal === 1 ? ' mês' : ' meses')) +
+      (adicionais ? ' e ' + adicionais + (adicionais === 1 ? ' mês' : ' meses') : '') };
+  }
+
+  function fimDoPrazo(inicio, meses) {
+    if (!dataValida(inicio)) return '';
+    const [ano, mes, dia] = inicio.split('-').map(Number);
+    const mesAlvo = mes - 1 + meses;
+    const ultimoDia = new Date(Date.UTC(ano, mesAlvo + 1, 0)).getUTCDate();
+    // O período inclui o dia inicial. Se o mês de destino for mais curto, termina no último dia desse mês.
+    const diaFinal = dia <= ultimoDia ? dia - 1 : ultimoDia;
+    const fim = new Date(Date.UTC(ano, mesAlvo, diaFinal)).toISOString().slice(0, 10);
+    return dataValida(fim) && (Date.parse(fim) - Date.parse(inicio)) / 86400000 < 3650 ? fim : '';
+  }
+
+  function justificativaDoSetor(servidor) {
+    if (!servidor) return '';
+    const setor = normalizar(servidor.setor || servidor.categoriaCargo || servidor.categoria_cargo);
+    const atividades = [];
+    if (/\badministrativ/.test(setor)) atividades.push('administrativas');
+    if (/\bpedagogic/.test(setor)) atividades.push('pedagógicas');
+    return 'Assegurar a continuidade das atividades' + (atividades.length ? ' ' + atividades.join(' e ') : '') + ' da unidade escolar.';
+  }
+
+  function prepararModeloOficial(entrada, legado) {
+    const { contexto } = entrada;
+    const pedido = limpar(entrada.pedido);
+    const normalizado = normalizar(pedido);
+    const podeProrrogar = contexto?.tipo === 'prorrogacao' || /\bprorrog/.test(normalizado);
+    if (!podeProrrogar) return legado.preparar(entrada);
+    if (/\b(?:sem|nao(?:\s+havera|\s+sera|\s+vai|\s+deve)?)\s+(?:a\s+)?prorrog/.test(normalizado)) return legado.preparar(entrada);
+
+    const prazo = prazoCalendario(pedido);
+    const pedidoOficial = prazo ? (pedido.slice(0, prazo.inicio) + pedido.slice(prazo.fim)).trim() : pedido;
+    const instrucao = pedidoOficial || 'Tipo: Prorrogação de contrato';
+    const plano = legado.preparar({ ...entrada, pedido: instrucao });
+    if (plano.tipo !== 'prorrogacao') return prazo ? legado.preparar(entrada) : plano;
+
+    const complementos = [];
+    const alterouPrazo = entrada.acao === 'complementar' &&
+      /^(?:mude|altere|corrija)\s+(?:o\s+)?(?:prazo|periodo|duracao)\s+para\b/.test(normalizado) &&
+      plano.campos['doc-fim'] === contexto?.campos?.['doc-fim'] &&
+      !/\b(?:ate|data final|data de termino|fim)\b/.test(normalizado);
+    const fim = prazo && (!plano.campos['doc-fim'] || alterouPrazo) ? fimDoPrazo(plano.campos['doc-inicio'], prazo.meses) : '';
+    if (fim) complementos.push('Data final: ' + fim);
+    if (!plano.campos['doc-motivo']) {
+      const servidor = (entrada.funcionarios || []).find(f => plano.principal_id && limpar(f.id) === plano.principal_id);
+      const motivoInformado = /\bpara\s+((?:assegurar|manter|dar continuidade)[^.;\n]+)[.;]?\s*$/iu.exec(pedidoOficial)?.[1];
+      const justificativa = motivoInformado || justificativaDoSetor(servidor);
+      if (justificativa) complementos.push('Justificativa: ' + justificativa);
+    }
+    if (!complementos.length) return plano;
+    const completo = legado.preparar({ ...entrada, pedido: [instrucao, ...complementos].join('\n') });
+    if (fim) completo.avisos.unshift('Prazo de ' + prazo.descricao + ' calculado com o dia inicial incluído no período.');
+    return completo;
+  }
   function seguro(x,max,rotulo) { if(typeof x!=='string'||x.length>max)throw new Error('Confira o tamanho de '+rotulo+'.'); if(/<\/?[a-z]|```/i.test(x))throw new Error('Use somente texto, sem HTML ou código, em '+rotulo+'.');return limpar(x); }
   const escaparRegex=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
   const aliases=new Map(Object.entries(F).flatMap(([id,d])=>d[2].map(a=>[a,id])));
@@ -299,7 +380,7 @@
     if(c['doc-periodo-inicio']&&c['doc-periodo-fim']&&c['doc-periodo-fim']<c['doc-periodo-inicio'])throw new Error('O fim do período deve ser igual ou posterior ao início.');
     if(c['doc-entrada-amplo']&&c['doc-saida-amplo']&&c['doc-saida-amplo']<=c['doc-entrada-amplo'])throw new Error('Confira os horários: a saída deve ser posterior à entrada. Para períodos que atravessam a meia-noite, descreva as datas e horários em Fatos.');
     if(c['doc-numero']){c['doc-numero']=c['doc-numero'].replace(/\s/g,'');if(!/^\d{1,8}(?:\/(?:19|20|21)\d{2})?$/.test(c['doc-numero']))throw new Error('Informe um número de documento válido, com até oito algarismos e, opcionalmente, o ano.');}
-    if(c['doc-prazo-amplo']&&!/^(?:[1-9]\d{0,3})(?:\s+dias?(?:\s+(?:corridos|úteis|uteis))?)?$/.test(c['doc-prazo-amplo']))throw new Error('Informe um prazo de 1 a 9999 dias e indique se são úteis, quando aplicável.');
+    if(c['doc-prazo-amplo']&&!/^(?:[1-9]\d{0,3})(?:\s+dias?(?:\s+(?:corridos|úteis|uteis))?)?$/.test(c['doc-prazo-amplo'])&&!prazoCalendario(c['doc-prazo-amplo'], true))throw new Error('Informe o prazo em dias, meses ou anos. Para dias úteis, indique a unidade no prazo.');
   }
   function organizarRelato(texto){
     return limpar(texto).replace(/^(?:de\s+)?que\s+/iu,'')
@@ -504,7 +585,7 @@
     const perguntar=(campo,nome)=>{if(!perguntas.some(x=>x.campo===campo))perguntas.push({campo,pergunta:'Informe: '+nome+'.'});};
     const selecionado=limpar(entrada.modelo_escolhido||'');
     if(acao==='complementar'&&!porId(c['doc-modelo-amplo'])) {
-      const plano=legado.preparar(entrada);
+      const plano=prepararModeloOficial(entrada,legado);
       return {...plano,campos:{...plano.campos,'doc-modelo-amplo':'','doc-genero-amplo':'','doc-texto-gerado':''}};
     }
     let id=entrada.somente_campos?c['doc-modelo-amplo']:acao==='complementar'?c['doc-modelo-amplo']||reconhecer(pedido,extra.campos):selecionado&&selecionado!=='auto'?selecionado:reconhecer(pedido,extra.campos);
@@ -521,7 +602,7 @@
       const nomes={declaracao:'Declaração funcional',requerimento:'Requerimento do servidor',prorrogacao:'Prorrogação de contrato',substituicao:'Substituição por afastamento',contratacao:'Contratação',calendario:'Calendário',transporte:'Transporte',zeladoria:'Zeladoria',estagio:'Estágio',avanco:'Avanço de nível'};
       if(tipo!=='auto'&&!Object.hasOwn(nomes,tipo))throw new Error('Modelo oficial inválido.');
       const pedidoLegado=[tipo==='auto'?'':'Tipo: '+nomes[tipo],cabecalho.numero?'Número: '+cabecalho.numero:'',pedido].filter(Boolean).join('\n');
-      const plano=legado.preparar({...entrada,contexto,pedido:pedidoLegado});
+      const plano=prepararModeloOficial({...entrada,contexto,pedido:pedidoLegado},legado);
       plano.campos['doc-modelo-amplo']='';plano.campos['doc-genero-amplo']='';plano.campos['doc-texto-gerado']='';return plano;
     }
     const modelo=porId(id);
@@ -536,6 +617,7 @@
         if(livre)c['doc-complementos']=[c['doc-complementos'],frase(livre)].filter(Boolean).join('\n');
       } else if(livre)c['doc-fatos']=c['doc-fatos']?[c['doc-fatos'],livre].join('\n'):livre;
       extrairNaturais(livre,c,hoje,avisos,modelo);
+      if (modelo.id === 'memo-renovacao') c['doc-prazo-amplo'] ||= prazoCalendario(livre)?.descricao || '';
       if (modelo.id === 'carga-horaria-servidor') {
         const identificacao = c['doc-identificacao'];
         const pessoas = (entrada.funcionarios || []).filter(f => {
@@ -562,6 +644,19 @@
       if(referencia)c['doc-complementos']=[c['doc-complementos'],referencia].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join('\n');
     }
     validarValores(c,hoje);
+    if (modelo.id === 'memo-renovacao') {
+      const prazo = prazoCalendario(c['doc-prazo-amplo'], true);
+      if (prazo) {
+        c['doc-prazo-amplo'] = prazo.descricao;
+        c['doc-periodo-fim'] ||= fimDoPrazo(c['doc-periodo-inicio'], prazo.meses);
+      }
+      if (!c['doc-finalidade-ampla'] && c['doc-pessoa']) {
+        const nome = normalizar(c['doc-pessoa']);
+        const pessoas = (entrada.funcionarios || []).filter(f => normalizar(f.nome || f.nome_completo) === nome &&
+          (!c['doc-identificacao'] || String(f.matricula) === c['doc-identificacao']));
+        if (pessoas.length === 1) c['doc-finalidade-ampla'] = justificativaDoSetor(pessoas[0]);
+      }
+    }
     if(c['doc-numero']?.includes('/')&&numeracao(c['doc-numero'],c['doc-data']).ano!==(c['doc-data']||hoje).slice(0,4))avisos.push('O ano da numeração difere da data de emissão. A numeração informada foi preservada; confira o cabeçalho.');
     if(correcao.detectado){
       for(const id of Object.keys(correcao.campos))for(const texto of ['doc-fatos','doc-complementos'])if(c[texto]&&base[id])c[texto]=substituirCampo(c[texto],id,base[id],c[id],hoje);
@@ -607,5 +702,5 @@
     return {tipo:modelo.tipo,campos:c,principal_id:'',secundario_id:'',paragrafos,perguntas,avisos,resumo:correcao.detectado?'Correção do documento atual — '+modelo.nome+'.':modelo.nome+' — rascunho preparado.'};
   }
   global.AssistenteDocumentalAmplo=Object.freeze({preparar,pendencias,modelos:catalogo,campos:CAMPOS,definicoes:F,generos,porId,dataValida,numeracao,
-    identificarModelo: pedido => reconhecer(pedido, extrairRotulos(pedido).campos), versao:'20261216-assistente'});
+    identificarModelo: pedido => reconhecer(pedido, extrairRotulos(pedido).campos), versao:'20261216-prazo-prorrogacao'});
 })(globalThis);
