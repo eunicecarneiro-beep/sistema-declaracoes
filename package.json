@@ -5,7 +5,7 @@
   "scripts": {
     "build": "node scripts/build-cloudflare.mjs",
     "build:ia": "node scripts/build-ia-local.mjs",
-    "test": "node scripts/test-ia-local.mjs && node scripts/test-documentos.mjs && node scripts/test-redacao-livre.mjs && node scripts/test-cloudflare.mjs"
+    "test": "node scripts/test-ia-local.mjs && node scripts/test-documentos.mjs && node --test scripts/test-memorandos.mjs && node scripts/test-redacao-livre.mjs && node scripts/test-cloudflare.mjs"
   },
   "devDependencies": {
     "@huggingface/transformers": "3.8.1",

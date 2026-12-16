@@ -178,32 +178,30 @@
     const { contexto } = entrada;
     const pedido = limpar(entrada.pedido);
     const normalizado = normalizar(pedido);
-    const podeProrrogar = contexto?.tipo === 'prorrogacao' || /\bprorrog/.test(normalizado);
-    if (!podeProrrogar) return legado.preparar(entrada);
-    if (/\b(?:sem|nao(?:\s+havera|\s+sera|\s+vai|\s+deve)?)\s+(?:a\s+)?prorrog/.test(normalizado)) return legado.preparar(entrada);
-
-    const prazo = prazoCalendario(pedido);
+    const negouProrrogacao = /\b(?:sem|nao(?:\s+havera|\s+sera|\s+vai|\s+deve)?)\s+(?:a\s+)?prorrog/.test(normalizado);
+    const podeProrrogar = !negouProrrogacao && (contexto?.tipo === 'prorrogacao' || /\bprorrog/.test(normalizado));
+    const prazo = podeProrrogar ? prazoCalendario(pedido) : null;
     const pedidoOficial = prazo ? (pedido.slice(0, prazo.inicio) + pedido.slice(prazo.fim)).trim() : pedido;
-    const instrucao = pedidoOficial || 'Tipo: Prorrogação de contrato';
+    const instrucao = prazo && !pedidoOficial ? 'Tipo: Prorrogação de contrato' : pedidoOficial;
     const plano = legado.preparar({ ...entrada, pedido: instrucao });
-    if (plano.tipo !== 'prorrogacao') return prazo ? legado.preparar(entrada) : plano;
+    if (prazo && plano.tipo !== 'prorrogacao') return legado.preparar(entrada);
 
-    const complementos = [];
+    const { campos: complementos, vagas } = dadosDoMemorandoOficial(plano, pedidoOficial);
     const alterouPrazo = entrada.acao === 'complementar' &&
       /^(?:mude|altere|corrija)\s+(?:o\s+)?(?:prazo|periodo|duracao)\s+para\b/.test(normalizado) &&
       plano.campos['doc-fim'] === contexto?.campos?.['doc-fim'] &&
       !/\b(?:ate|data final|data de termino|fim)\b/.test(normalizado);
     const fim = prazo && (!plano.campos['doc-fim'] || alterouPrazo) ? fimDoPrazo(plano.campos['doc-inicio'], prazo.meses) : '';
     if (fim) complementos.push('Data final: ' + fim);
-    if (!plano.campos['doc-motivo']) {
+    if (podeProrrogar && plano.tipo === 'prorrogacao' && !plano.campos['doc-motivo'] && !complementos.some(c => c.startsWith('Justificativa: '))) {
       const servidor = (entrada.funcionarios || []).find(f => plano.principal_id && limpar(f.id) === plano.principal_id);
       const motivoInformado = /\bpara\s+((?:assegurar|manter|dar continuidade)[^.;\n]+)[.;]?\s*$/iu.exec(pedidoOficial)?.[1];
       const justificativa = motivoInformado || justificativaDoSetor(servidor);
       if (justificativa) complementos.push('Justificativa: ' + justificativa);
     }
-    if (!complementos.length) return plano;
-    const completo = legado.preparar({ ...entrada, pedido: [instrucao, ...complementos].join('\n') });
+    const completo = complementos.length ? legado.preparar({ ...entrada, pedido: [instrucao, ...complementos].join('\n') }) : plano;
     if (fim) completo.avisos.unshift('Prazo de ' + prazo.descricao + ' calculado com o dia inicial incluído no período.');
+    redigirDetalhesDoMemorandoOficial(completo, vagas);
     return completo;
   }
   function seguro(x,max,rotulo) { if(typeof x!=='string'||x.length>max)throw new Error('Confira o tamanho de '+rotulo+'.'); if(/<\/?[a-z]|```/i.test(x))throw new Error('Use somente texto, sem HTML ou código, em '+rotulo+'.');return limpar(x); }
@@ -227,7 +225,7 @@
   function cabecalhoNatural(texto) {
     const t=tirarInicioPedido(texto);
     // Só a identificação inicial do documento, nunca números citados em referências.
-    const m=/^(?:um(?:a)?\s+)?(memorando|memo|of[ií]cio|documento)\s*(?:(?:de\s+)?(?:n[uú]mero|n[º°o]?\.?|nro\.?|num\.?|#)\s*[:.º°-]?\s*)?(\d{1,8}(?:\s*\/\s*\d{4})?)(?=$|[\s,;.])/iu.exec(t);
+    const m=/^(?:(?:um(?:a)?|o|a)\s+)?(memorando|memo|of[ií]cio|documento)\s*(?:(?:de\s+)?(?:n[uú]mero|n[º°o]?\.?|nro\.?|num\.?|#)\s*[:.º°-]?\s*)?(\d{1,8}(?:\s*\/\s*\d{4})?)(?=$|[\s,;.])/iu.exec(t);
     return m?{numero:m[2].replace(/\s/g,''),livre:m[1]+' '+t.slice(m[0].length).replace(/^[,;: ]+/,'')}:{numero:'',livre:texto};
   }
   function numeracao(numero,data) {
@@ -239,6 +237,124 @@
     t=t.replace(/^(?:um(?:a)?\s+)?(?:declara[cç][aã]o|memorando|memo|of[ií]cio|requerimento|comprovante|comunicado|aviso|convoca[cç][aã]o|relat[oó]rio|ata|termo|autoriza[cç][aã]o|recibo)(?:\s+(?:institucional|personalizad[oa]|livre))?(?:\s+(?:(?:falando|tratando)\s+sobre|sobre|informando|declarando|dizendo|comprovando|para (?:declarar|informar|comprovar))(?=\s|$)|\s*[:,-])?\s*/iu,'');
     t=t.replace(/^(?:comprovar|declarar|atestar|confirmar)\s+(?=que\b)/iu,'');
     return t.replace(/^(?:de\s+)?que\s+/iu,'que ').trim();
+  }
+  function narrativaMemo(texto) {
+    return tirarInicioPedido(texto)
+      .replace(/^(?:(?:um(?:a)?|o|a)\s+)?(?:memorando|memo|memoradno)\b(?:\s+(?:personalizado|livre))?\s*[,;:\-]?\s*/iu, '')
+      .replace(/^(?:(?:falando|tratando)\s+sobre|sobre)\s+/iu, '')
+      .trim();
+  }
+  const ATO_AO_DESTINATARIO = '(?:solicitando|solicitar|solicitamos|pedindo|pedir|peço|requerendo|requerer|encaminhando|encaminhar|encaminhamos|respondendo|responder|em resposta|informando|informar|comunicando|comunicar|prestando|registrando)';
+  const DESTINATARIO_NATURAL = new RegExp('^(?:(?:para|pra|pro)\\s+|à\\s+|ao\\s+)([^\\n]{2,150}?)\\s*,?\\s+(?=(?:para\\s+)?' + ATO_AO_DESTINATARIO + '\\b)', 'iu');
+  function separarDestinatario(texto) {
+    const m = DESTINATARIO_NATURAL.exec(texto);
+    return m ? { destinatario: limpar(m[1]), corpo: limpar(texto.slice(m[0].length)) } : { destinatario: '', corpo: texto };
+  }
+  function separarMotivo(texto) {
+    const m = /\s*,?\s*\b(porque|pois|uma vez que|tendo em vista que|por causa\s+d[eoa]s?|em razão\s+d[eoa]s?)\s+([\s\S]+)$/iu.exec(texto);
+    if (!m) return { pedido: texto, motivo: '' };
+    const locucao = /^(?:por causa|em razão)\s+/iu.test(m[1]) ? 'Em razão ' + m[1].replace(/^(?:por causa|em razão)\s+/iu, '') + ' ' : '';
+    return { pedido: limpar(texto.slice(0, m.index)), motivo: locucao + limpar(m[2]) };
+  }
+  function atualizarFatos(c, original, revisado) {
+    if (original && c['doc-fatos']?.endsWith(original)) {
+      c['doc-fatos'] = limpar(c['doc-fatos'].slice(0, -original.length) + revisado);
+    }
+  }
+  function separarResposta(texto) {
+    const abertura = /^(?:respondendo|responder|respondemos|(?:de |em )?resposta)\s+(?:(?:ao|aos|à|às|a)\s+)?/iu.exec(texto);
+    if (!abertura) return null;
+    const restante = texto.slice(abertura[0].length);
+    const limite = /[.;]\s+(?=[\p{L}])|[,\s]+(?=(?:informando|informamos|informe|comunicando|comunicamos)\s+que\b)|\n/iu.exec(restante);
+    const documento = limpar(limite ? restante.slice(0, limite.index) : restante).replace(/[.;,]+$/, '');
+    const corpo = limite ? limpar(restante.slice(limite.index + limite[0].length)) : '';
+    return { documento, corpo };
+  }
+  const MODELOS_OFICIAIS_MEMO = new Set(['prorrogacao', 'substituicao', 'contratacao', 'calendario', 'transporte', 'zeladoria', 'estagio', 'avanco']);
+  function dadosDoMemorandoOficial(plano, pedido) {
+    const campos = [];
+    if (!MODELOS_OFICIAIS_MEMO.has(plano.tipo)) return { campos };
+    const livre = cabecalhoNatural(extrairRotulos(pedido).livre).livre;
+    const { destinatario, corpo } = separarDestinatario(narrativaMemo(livre));
+    const { pedido: fatos, motivo } = separarMotivo(corpo);
+    const inserir = (id, rotulo, dado) => {
+      const valor = limpar(dado).replace(/[,.;:]+$/, '');
+      if (valor && !plano.campos[id]) campos.push(rotulo + ': ' + valor);
+    };
+    const ler = (id, rotulo, padrao) => inserir(id, rotulo, padrao.exec(fatos)?.[1]);
+    inserir('doc-para', 'Para', destinatario);
+    inserir('doc-motivo', 'Justificativa', motivo);
+    let vagas;
+    switch (plano.tipo) {
+      case 'substituicao': {
+        const pessoas = /\b(?:substituir\s+(?:[oa]\s+)?|substitui[cç][aã]o\s+d[oa]\s+)(?:(?:servidor(?:a)?|professor(?:a)?|funcion[aá]ri[oa])\s+)?([\p{L}][\p{L}'’ -]{2,120}?)\s+por\s+(?:(?:(?:[oa])\s+)?(?:servidor(?:a)?|professor(?:a)?)\s+)?([\p{L}][\p{L}'’ -]{2,120}?)(?=\s+(?:d[eo]\s+\d|a partir|durante|entre|em\s+\d)|[,.;!\n]|$)/iu.exec(fatos);
+        if (pessoas) {
+          if (!plano.principal_id) inserir('', 'Titular', pessoas[1]);
+          if (!plano.secundario_id) inserir('', 'Substituto', pessoas[2]);
+        }
+        break;
+      }
+      case 'contratacao': {
+        const cargo = /\b(?:contrata[cç][aã]o\s+de|contratar)\s+(?:(\d+|um|uma|dois|duas|tr[eê]s|quatro|cinco)\s+)?([\p{L}][\p{L}'’ /-]{2,120}?)(?=\s+(?:para|em car[aá]ter|a partir)\b|[,.;!\n]|$)/iu.exec(fatos);
+        if (cargo) {
+          vagas = cargo[1];
+          if (!/^profissiona(?:l|is)$/iu.test(cargo[2])) inserir('doc-cargo', 'Cargo a contratar', cargo[2]);
+        }
+        break;
+      }
+      case 'transporte':
+        ler('doc-anos', 'Turmas', /\b(?:alun[oa]s?|estudantes?)\s+(?:d[eoa]s?\s+)(?:(?:turma|turmas)\s+d[eoa]s?\s+)?((?:\d{1,2}\s*[º°ª]?\s*(?:,|e)\s*)*\d{1,2}\s*[º°ª]?\s*(?:anos?|s[eé]ries?)(?:\s+[A-F]\b)?)/iu);
+        ler('doc-local', 'Destino da visita', /\bvisita\b[^,.;\n]{0,140}?\s+(?:ao|à|aos|às|para\s+(?:o|a|os|as))\s+([^,.;\n]{2,150}?)(?=\s+(?:n[oa] dia|em \d|saindo|com sa[ií]da|para \d)|[,.;\n]|$)/iu);
+        ler('doc-saida', 'Horário de embarque', /\b(?:saindo|partindo|embarcando|sa[ií]da(?: da escola)?)\s+(?:às|as|a)?\s*(\d{1,2}(?:(?::|h)\d{2})?h?)\b/iu);
+        ler('doc-retorno', 'Horário de retorno', /\b(?:voltando|retornando|retorno(?: previsto)?)\s+(?:às|as|a)?\s*(\d{1,2}(?:(?::|h)\d{2})?h?)\b/iu);
+        break;
+      case 'zeladoria':
+        ler('doc-pedido', 'Solicitação adicional', /\b(?:serventes?|profissionais de zeladoria|zeladores?)\s+(para\s+[^.;,\n]+)/iu);
+        break;
+      case 'estagio':
+        ler('doc-instituicao', 'Instituição do estágio', /\b(?:na|no|em)\s+((?:Universidade|Faculdade|Instituto|Centro Universit[aá]rio|Escola)\b[^,.;\n]{2,120}?)(?=\s+para\b|[,.;\n]|$)/iu);
+        break;
+      case 'avanco':
+        ler('doc-estudante', 'Nome do estudante', /\b(?:estudante|alun[oa])\s+([\p{L}][\p{L}'’ -]{2,120}?)(?=\s+(?:d[ao]\s+(?:turma|\d)|matriculad[oa])\b|[,.;\n]|$)/iu);
+        ler('doc-turma-aluno', 'Turma do estudante', /\bturma\s+(?:do\s+|da\s+)?(\d{1,2}\s*[º°ª]?\s*(?:ano|s[eé]rie)?\s*[A-F])\b/iu);
+        break;
+    }
+    return { campos, vagas };
+  }
+  function redigirDetalhesDoMemorandoOficial(plano, vagas) {
+    const { tipo, campos, paragrafos } = plano;
+    let abertura = paragrafos[0];
+    if (tipo === 'contratacao' && vagas) {
+      const profissional = /^(?:1|um|uma)$/i.test(vagas) ? 'profissional' : 'profissionais';
+      abertura = abertura.replace('contratação de profissional para o cargo/função de',
+        'contratação de ' + vagas + ' ' + profissional + ' para a função de');
+    }
+    if (tipo === 'transporte') {
+      const { 'doc-alunos-num': total, 'doc-anos': ano, 'doc-local': local } = campos;
+      if (total) abertura = abertura.replace('estudante(s)', Number(total) === 1 ? 'estudante' : 'estudantes');
+      if (/^\d{1,2}\s*[º°o]?\s*ano$/iu.test(ano || '')) abertura = abertura.replace('das turmas ' + ano, 'do ' + ano);
+      if (/^\d{1,2}\s*[º°ªo]?\s*(?:ano|s[eé]rie)\s+[A-Z]$/iu.test(ano || '')) {
+        const etapa = /\bs[eé]rie\b/iu.test(ano) ? 'da ' : 'do ';
+        abertura = abertura.replace('das turmas ' + ano, 'da turma ' + etapa + ano);
+      }
+      if (/^(?:Museu|Parque|Centro|Instituto|Gin[aá]sio)\b/iu.test(local || '')) abertura = abertura.replace('com destino a ' + local, 'com destino ao ' + local);
+      if (/^(?:Biblioteca|Escola|Universidade|Pra[cç]a)\b/iu.test(local || '')) abertura = abertura.replace('com destino a ' + local, 'com destino à ' + local);
+    }
+    if (tipo === 'zeladoria' && campos['doc-qtd']) {
+      abertura = abertura.replace('profissional(is)', Number(campos['doc-qtd']) === 1 ? 'profissional' : 'profissionais');
+      if (/^para\s+/iu.test(campos['doc-pedido'] || '')) {
+        abertura = abertura.replace('para atender às necessidades desta unidade escolar.', terminar(campos['doc-pedido']));
+        const adicional = paragrafos.findIndex(p => p.startsWith('Solicitação adicional: '));
+        if (adicional > 0) paragrafos.splice(adicional, 1);
+      }
+    }
+    if (tipo === 'estagio') {
+      abertura = abertura.replace('sobre a possibilidade de ', 'sobre a possibilidade de realização de estágio supervisionado por ')
+        .replace(' realizar estágio supervisionado', '');
+      if (/^(?:Universidade|Faculdade|Escola)\b/iu.test(campos['doc-instituicao'] || '')) abertura = abertura.replace(' na instituição ', ' na ');
+      if (/^(?:Instituto|Centro Universit[aá]rio)\b/iu.test(campos['doc-instituicao'] || '')) abertura = abertura.replace(' na instituição ', ' no ');
+    }
+    paragrafos[0] = abertura;
   }
   function reconhecer(pedido, campos = {}) {
     const n=normalizar(pedido).replace(/\b(?:declaracoa|declarasao)\b/g,'declaracao').replace(/\b(?:memoradno|memo)\b/g,'memorando'), explicito=/\b(declaracao|memorando|requerimento|oficio|comunicado|aviso|convocacao|relatorio|ata|termo|autorizacao|recibo)\b/.exec(n)?.[1];
@@ -282,32 +398,52 @@
       return 'declaracao-livre';
     }
     if(explicito==='requerimento')return 'legado:requerimento';
-    if(/\brenova\w*\s+(?:d[eo]\s+)?(?:o\s+)?contrato\b|\bcontrato\b[^.;\n]{0,50}\brenova/.test(n)&&!negacao)return 'memo-renovacao';
+    const livre = cabecalhoNatural(extrairRotulos(pedido).livre).livre;
+    const ato = normalizar(separarDestinatario(narrativaMemo(livre)).corpo).replace(/^para\s+/, '');
+    if (/^(?:respondendo|responder|respondemos|(?:de |em )?resposta)\b/.test(ato)) return 'memo-resposta';
+    if (/^(?:encaminhando|encaminhar|encaminhamos|encaminhamento)\b/.test(ato)) return 'memo-encaminhamento';
+    if (/^(?:prestando|prestar|prestamos|prestacao de)\s+contas\b/.test(ato)) return 'memo-prestacao';
+    if (/^(?:informando|informar|informamos|informe|comunicando|comunicar|comunicamos|comunique)\b/.test(ato)) return 'memo-informacao';
+    if (/^(?:registrando|registrar|registramos)\b/.test(ato)) return 'memo-livre';
+    const assunto = normalizar([campos['doc-assunto'], campos['doc-demanda'], separarMotivo(ato).pedido, campos['doc-fatos']].filter(Boolean).join(' '));
+    if(/\brenova\w*\s+(?:d[eo]\s+)?(?:o\s+)?contrato\b|\bcontrato\b[^.;\n]{0,50}\brenova/.test(assunto)&&!negacao)return 'memo-renovacao';
     // Os modelos oficiais de pessoal, transporte e calendário continuam no motor original.
-    if(/\bprorrog|\bsubstituicao|\bcontratacao|\bcontratar|\bcalendario|\bsabado letivo|\bzeladoria|\bserventes?\b|\btransporte|\bonibus|\bexcursao|\bestagio|\bavanco de nivel/.test(n))return 'legado:auto';
+    const substituicaoDePessoal = /\b(?:substituicao|substituir)\b[^.;\n]{0,90}\b(?:servidor(?:a)?|professor(?:a)?|funcionari[oa]|titular|licenca|afastamento)\b/.test(assunto);
+    if(substituicaoDePessoal||/\bprorrog|\bcontratacao|\bcontratar|\breposicao de vaga|\bcalendario|\bsabado letivo|\bzeladoria|\bserventes?\b|\btransporte|\bonibus|\bexcursao|\bestagio|\bavanco de nivel/.test(assunto))return 'legado:auto';
     for(const[id,re]of [
-      ['memo-resposta',/\brespost|\brespond|\bdiligencia/],['memo-encaminhamento',/\bencaminh/],['memo-prestacao',/\bprestacao|\bcontas\b/],
-      ['memo-informacao',/\binformar|\bcomunicar|\bocorrencia/],['memo-busca-ativa',/\bbusca ativa|\bevasao/],
-      ['memo-abono',/\babono|\babonar/],['memo-manutencao',/\bmanutencao|\breparo|\bconserto|\btelhado|\binfiltracao/],
-      ['memo-informatica',/\binformatica|\binternet|\bcomputador|\bimpressora|\bsuporte tecnico/],['memo-alimentacao',/\bmerenda|\balimentacao/],
+      ['memo-resposta',/\bresposta\b[^.!?;]{0,30}\b(?:ao|a|as|aos|oficio|memorando|diligencia)\b/],
+      ['memo-encaminhamento',/\bencaminhamento\b/],['memo-prestacao',/\bprestacao de contas\b/],
+      ['memo-busca-ativa',/\bbusca ativa|\bevasao/],['memo-abono',/\babono|\babonar/],
+      ['memo-informatica',/\binformatica|\binternet|\bcomputador|\bimpressora|\bsuporte tecnico/],
+      ['memo-manutencao',/\bmanutencao|\breparo|\bconsert|\btelhado|\binfiltracao/],['memo-alimentacao',/\bmerenda|\balimentacao/],
       ['memo-agua',/\bagua\b|\benergia|\beletric/],['memo-seguranca',/\bseguranca|\bvigilancia/],['memo-acessibilidade',/\bacessibilidade|\brampa/],
       ['memo-formacao',/\bcapacitacao|\bformacao/],['memo-remanejamento',/\bremanejamento|\blotacao/],['memo-carga-horaria',/\bcarga horaria|\bjornada/],
       ['memo-documentacao',/\bdocumentacao|\bregularizacao|\bcertidao/],['memo-equipamentos',/\bequipamento|\bmobiliario|\bcarteiras|\bmesas/],
-      ['memo-materiais',/\bmateriais|\bsuprimentos|\bpapel\b/],['memo-inclusao',/\binclusao|\bapoio educacional/],['memo-projeto-escolar',/\bprojeto|\bevento/],['memo-recursos',/\brecursos|\bapoio/]
-    ])if(re.test(n))return id;
+      ['memo-materiais',/\bmateriais|\bsuprimentos|\bpapel\b/],['memo-inclusao',/\binclusao|\bapoio educacional/],['memo-projeto-escolar',/\bprojeto|\bevento/],['memo-recursos',/\brecursos|\bapoio/],
+      ['memo-informacao',/\binformar|\bcomunicar|\bocorrencia/]
+    ])if(re.test(assunto))return id;
     if(campos['doc-pessoa'] && campos['doc-turma'] && !explicito)return 'declaracao-livre';
     return 'memo-livre';
   }
   function extrairNaturais(texto, c, hoje, avisos, modelo) {
-    const n=normalizar(texto), pegar=(id,re)=>{if(c[id])return;const m=re.exec(texto);if(m)c[id]=limpar(m[1]).replace(/[,.; ]+$/,'');};
     if(['memorando','oficio'].includes(modelo?.genero)){
-      const destinatario=/^(?:(?:para|pra|pro)\s+|à\s+|ao\s+)(.+?)\s*,?\s+(?=(?:solicitando|pedindo|requerendo|encaminhando)\b)/iu.exec(texto);
+      const { destinatario, corpo } = separarDestinatario(texto);
       const id=modelo.genero==='memorando'?'doc-para':'doc-destino';
-      if(destinatario&&!c[id]){
-        c[id]=limpar(destinatario[1]).replace(/,$/,'');
-        if(c['doc-fatos']?.startsWith(destinatario[0]))c['doc-fatos']=c['doc-fatos'].slice(destinatario[0].length).replace(/^(?:solicitando|pedindo|requerendo)\s+/iu,'solicitar ').replace(/^encaminhando\s+/iu,'encaminhar ');
+      if (destinatario) {
+        c[id] ||= destinatario;
+        atualizarFatos(c, texto, corpo);
+        texto = corpo;
+      }
+      if (modelo.estrutura === 'resposta') {
+        const resposta = separarResposta(texto.replace(/^para\s+/iu, ''));
+        if (resposta?.documento) {
+          c['doc-demanda'] ||= resposta.documento;
+          atualizarFatos(c, texto, resposta.corpo);
+          texto = resposta.corpo;
+        }
       }
     }
+    const n=normalizar(texto), pegar=(id,re)=>{if(c[id])return;const m=re.exec(texto);if(m)c[id]=limpar(m[1]).replace(/[,.; ]+$/,'');};
     if(modelo?.estrutura==='renovacao'){
       pegar('doc-pessoa',/\b(?:servidor(?:a)?|profissional)\s+([\p{L}][\p{L}'’ -]{2,120}?)(?=\s+(?:a partir|apartir|por|pelo prazo|com in[ií]cio|com dura[cç][aã]o|matr[ií]cula|ocupante)|[,;\n.]|$)/iu);
       pegar('doc-pessoa',/\bcontrato\s+(?:de|da|do)\s+([\p{L}][\p{L}'’ -]{2,120}?)(?=\s+(?:a partir|apartir|por|pelo prazo|com in[ií]cio|com dura[cç][aã]o)|[,;\n.]|$)/iu);
@@ -315,7 +451,7 @@
       pegar('doc-identificacao',/\bmatr[ií]cula\s*(?:n[º°o.]?\s*)?[:#-]?\s*([\d./-]+)\b/iu);
       for(const d of datas(texto,hoje)){
         const antes=normalizar(texto.slice(Math.max(0,d.index-60),d.index));
-        if(/(?:a partir|apartir)(?:\s+(?:da )?data)?\s+de\s*$|(?:inici[oa]|iniciando)(?:\s+em)?\s*$/.test(antes))c['doc-periodo-inicio']||=d.valor;
+        if(/(?:a partir|apartir)\s+(?:de|d[ao]\s+(?:dia|data)(?:\s+de)?)\s*$|(?:inici[oa]|iniciando)(?:\s+em)?\s*$/.test(antes))c['doc-periodo-inicio']||=d.valor;
         if(/(?:ate|termino|fim)(?:\s+(?:em|do periodo))?\s*$/.test(antes))c['doc-periodo-fim']||=d.valor;
       }
       const prazos=[...texto.matchAll(/\b(?:por|durante|prazo\s+de)\s+(?:mais\s+)?(\d{1,4})\s+dias?(?:\s+(corridos|[uú]teis))?\b/giu)];
@@ -323,7 +459,9 @@
       if(prazos.length>1)avisos.push('Há vários prazos no pedido. Informe o prazo solicitado no campo próprio.');
       pegar('doc-finalidade-ampla',/\b(?:sendo\s+necess[aá]ri[oa]|necess[aá]ri[oa])\s+(.+?)\s*[.!]?$/iu);
     }
-    if(['memorando','oficio'].includes(modelo?.genero))pegar('doc-finalidade-ampla',/\b(?:porque|pois|uma vez que|tendo em vista que)\s+(.+?)\s*[.!]?$/iu);
+    if(['renovacao','solicitacao','encaminhamento'].includes(modelo?.estrutura)&&['memorando','oficio'].includes(modelo?.genero)) {
+      c['doc-finalidade-ampla'] ||= separarMotivo(texto).motivo;
+    }
     pegar('doc-pessoa',/\b(?:alun[oa]|estudante|participante|visitante)\s*(?:de nome|chamad[oa]|:)?\s+([\p{L}][\p{L}'’ -]{2,120}?)(?=\s+(?:do|da|no|na)\s+(?:\d|primeir|segund|terceir|quart|quint)|\s+(?:que\s+)?(?:est[aá]|encontra|matriculad|compareceu|participou|frequenta|concluiu|recebeu|esteve|estuda|cursa|veio|no dia|nascid|ano letivo|matr[ií]cula\s)|[,;\n.]|$)/iu);
     pegar('doc-pessoa',/^(?:que\s+)?([\p{L}][\p{L}'’ -]{2,100}?)\s+(?:est[aá]|encontra-se)\s+matriculad[oa]\b/iu);
     pegar('doc-responsavel-amplo',/\b(?:respons[aá]vel|m[aã]e|pai)\s+([\p{L}][\p{L}'’ -]{2,120}?)(?=\s+(?:compareceu|participou|esteve|veio|pelo|pela|do aluno|da aluna)|[,;\n.]|$)/iu);
@@ -412,15 +550,32 @@
     if(/^(?:melhor[ae]|melhorar|revise|reescreva|aperfeicoe)(?:\s+(?:(?:o|esse|este)\s+)?(?:texto|documento|memorando|pedido|ele))?$/.test(n))return 'melhorar';
     return '';
   }
-  function justificativa(texto){
+  function justificativa(texto, motivoNarrativo = false){
     const t=limpar(texto).replace(/^para\s+a\s+continuidade\s+de\s+atividades\b/iu,'assegurar a continuidade das atividades').replace(/^para\s+(?=assegurar|garantir|manter)/iu,'');
-    return /^(?:assegurar|garantir|manter|viabilizar)\b/iu.test(t)?'A solicitação tem por finalidade '+terminar(t):'A solicitação justifica-se pelo seguinte motivo: '+frase(t);
+    if (/^(?:assegurar|garantir|manter|viabilizar)\b/iu.test(t)) return 'A solicitação tem por finalidade '+terminar(t[0].toLocaleLowerCase('pt-BR')+t.slice(1));
+    if (/^em razão\b/iu.test(t)) return 'A solicitação se justifica '+terminar('e'+t.slice(1));
+    if (motivoNarrativo) return 'A medida é necessária porque '+terminar(t);
+    return frase(t);
   }
   function organizarDemanda(texto){
-    let t=limpar(texto).replace(/\s*,?\s*(?:porque|pois|uma vez que|tendo em vista que)\s+[\s\S]*$/iu,'');
+    let t=separarMotivo(limpar(texto)).pedido;
     t=t.replace(/^(?:(?:a gente|n[oó]s)\s+)?(?:precisa(?:mos)?|estamos precisando)\s+(?:de|que)\s+/iu,'').replace(/^(?:solicitar|solicite|solicitando|solicitamos|solicito|pedir|pedindo|pe[cç]o|requerer|requerendo|requeiro|encaminhar|encaminhe|encaminhando|encaminhamos)\s+/iu,'').replace(/^para\s+(?:solicitar|pedir|requerer|encaminhar)\s+/iu,'');
+    t=t.replace(/^para\s+(?=(?:arrumar|consertar|reparar|enviar|fornecer|disponibilizar|emitir|avaliar|restabelecer)\b)/iu,'');
     t=t.replace(/^(?:arrum(?:ar|e|em)|consert(?:ar|e|em)|repar(?:ar|e|em))\s+(o|a|os|as)\s+/iu,(_m,a)=>'o reparo '+({o:'do',a:'da',os:'dos',as:'das'}[a.toLowerCase()])+' ');
     return t;
+  }
+  function redacaoDeComunicacao(texto) {
+    return limpar(texto)
+      .replace(/^(?:para\s+)?(?:informando|informar|informe|informo)\b/iu, 'Informamos')
+      .replace(/^(?:para\s+)?(?:comunicando|comunicar|comunique|comunico)\b/iu, 'Comunicamos')
+      .replace(/^(?:para\s+)?(?:prestando|prestar)\s+contas\b/iu, 'Prestamos contas')
+      .replace(/^(?:para\s+)?(?:registrando|registrar|registre|registro)\b/iu, 'Registramos');
+  }
+  function referenciaRespondida(documento) {
+    if (/^(?:ao|aos|à|às)\s+/iu.test(documento)) return documento;
+    if (/^(?:of[ií]cio|memorando|protocolo|pedido|processo|requerimento)\b/iu.test(documento)) return 'ao ' + documento;
+    if (/^(?:solicita[cç][aã]o|dilig[eê]ncia|comunica[cç][aã]o|mensagem)\b/iu.test(documento)) return 'à ' + documento;
+    return 'a ' + documento;
   }
   function revisarDocumento(entrada,legado,campos,acao){
     let texto=legado.revisar(entrada.modelo_base||'',acao==='completar'?'melhorar':acao,entrada.funcionarios||[],campos);
@@ -509,15 +664,26 @@
       case 'doacao':p=[`Declaramos, para os devidos fins, o recebimento, por esta unidade escolar, da doação de ${bens()}, proveniente de ${obter('doc-projeto','nome do doador / instituição')}, em ${data()}.`];break;
       case 'atendimento':p=[`Declaramos, para os devidos fins, que ${nome()} recebeu atendimento nesta unidade escolar, em ${data()}${horario()}${c['doc-atividade']?', referente a '+c['doc-atividade']:''}.`];break;
       case 'servico':p=[`Declaramos, para os devidos fins, a realização do seguinte serviço nesta unidade escolar: ${atividade()}, em ${data()}${periodo()}${c['doc-pessoa']?', por '+c['doc-pessoa']:''}.`];break;
-      case 'solicitacao':p=[`Solicitamos ${terminar(obter('doc-demanda','providência / pedido detalhado'))}`];break;
+      case 'solicitacao': {
+        const demanda=obter('doc-demanda','providência / pedido detalhado');
+        const fornecimento=['memo-materiais','memo-equipamentos'].includes(modelo.id)&&/^\d+(?:[,.]\d+)?\s/.test(demanda)?'o fornecimento de ':'';
+        p=[`Solicitamos ${fornecimento}${terminar(demanda)}`];
+        break;
+      }
       case 'renovacao': {
         const vinculo=/^servidor(?:a)?$/iu.test(c['doc-qualificacao']||'')?(c['doc-qualificacao']==='servidora'?'da servidora ':'do servidor '):'de ';
         p=[`Solicitamos a renovação do contrato ${vinculo}${nome()}${c['doc-prazo-amplo']?', pelo prazo de '+c['doc-prazo-amplo'].replace(/^(\d+)$/,'$1 dias'):''}, a partir de ${br(obter('doc-periodo-inicio','data inicial da renovação'))}${c['doc-periodo-fim']?', com término em '+br(c['doc-periodo-fim']):''}.`];
         break;
       }
       case 'encaminhamento':p=[`Encaminhamos ${terminar(c['doc-demanda']||obter('doc-documentos-amplos','documentos / informações a encaminhar'))}`];break;
-      case 'resposta':p=[`Em resposta a ${obter('doc-demanda','identificação da solicitação / documento respondido')}, prestamos as seguintes informações:`,frase(obter('doc-fatos','informações da resposta'))];break;
-      case 'informacao':p=[frase(obter('doc-fatos','fato / informação a comunicar'))];break;
+      case 'resposta': {
+        const documento=referenciaRespondida(obter('doc-demanda','identificação da solicitação / documento respondido'));
+        const fatos=redacaoDeComunicacao(obter('doc-fatos','informações da resposta')).replace(/^(?:informamos|comunicamos)\s+que\s+/iu,'')
+          .replace(/^(?:As|Os|A|O)\b/u, artigo => artigo.toLocaleLowerCase('pt-BR'));
+        p=[`Em resposta ${documento}, informamos que ${terminar(fatos)}`];
+        break;
+      }
+      case 'informacao':p=[frase(redacaoDeComunicacao(obter('doc-fatos','fato / informação a comunicar')))];break;
       case 'requerimento':p=[`Eu, ${nome()}${c['doc-qualificacao']?', '+c['doc-qualificacao']:''}, venho, respeitosamente, requerer ${terminar(obter('doc-demanda','objeto do requerimento'))}`];break;
       case 'convocacao':p=[`Solicitamos o comparecimento ${c['doc-pessoa']?'de '+c['doc-pessoa']:'das pessoas destinatárias'} para ${atividade()}, em ${data()}${c['doc-entrada-amplo']?', às '+c['doc-entrada-amplo']:''}${local()}.`];break;
       case 'relatorio':p=[`Registro da atividade / ocorrência: ${atividade()}.`,`Data: ${data()}${local()}.`,frase(obter('doc-fatos','descrição dos fatos observados'))];break;
@@ -527,7 +693,7 @@
         const fatos=obter('doc-fatos','fatos que devem constar no documento');
         const relato=organizarRelato(fatos);
         const narrativo=/\b(?:recebeu|recebemos|receber[aá]|realizou|realizar[aá]|participou|compareceu|est[aá]|esteve|foi|ser[aá]|houve|ocorreu|aconteceu)\b/iu.test(relato);
-        p=[modelo.genero==='declaracao'&&!/^declaramos\b/i.test(fatos)?(/^que\s/i.test(fatos)||narrativo?'Declaramos, para os devidos fins, que '+terminar(relato):'Declaramos, para os devidos fins, o seguinte: '+frase(fatos)):frase(fatos)];
+        p=[modelo.genero==='declaracao'&&!/^declaramos\b/i.test(fatos)?(/^que\s/i.test(fatos)||narrativo?'Declaramos, para os devidos fins, que '+terminar(relato):'Declaramos, para os devidos fins, o seguinte: '+frase(fatos)):frase(modelo.genero==='memorando'?redacaoDeComunicacao(fatos):fatos)];
       }
     }
     // Para pedidos narrativos completos, conserva a descrição e dá a ela forma de declaração.
@@ -544,6 +710,10 @@
         p[0]='Declaramos, para os devidos fins, que '+terminar(relato);fatosUsados=true;
       }
     }
+    if(c['doc-fatos']&&c['doc-demanda']&&['solicitacao','encaminhamento'].includes(modelo.estrutura)){
+      const {motivo}=separarMotivo(c['doc-fatos']);
+      fatosUsados=c['doc-demanda']===organizarDemanda(c['doc-fatos'])&&(!motivo||motivo===c['doc-finalidade-ampla']);
+    }
     if(c['doc-fatos']&&!fatosUsados&&!['livre','resposta','informacao','relatorio','ata'].includes(modelo.estrutura)) {
       const normal=s=>normalizar(s).replace(/\b(\d{1,2})h(\d{2})?\b/g,(_m,h,min)=>h+':'+(min||'00')).replace(/\b0+(\d+)/g,'$1').replace(/[^a-z0-9%]+/g,' ').split(' ');
       const cobertos=new Set(normal(p.join(' ')+Object.values(c).filter((v,i,a)=>v!==c['doc-fatos']&&v!==c['doc-texto-gerado']).join(' ')));
@@ -554,11 +724,15 @@
       if(c['doc-data-fato'])for(const t of ['hoje','ontem','amanha'])termosAdministrativos.add(t);
       if(modelo.estrutura==='comparecimento')for(const t of ['veio','aqui'])termosAdministrativos.add(t);
       if(modelo.id==='comparecimento-responsavel-amplo')for(const t of ['mae','pai','responsavel'])termosAdministrativos.add(t);
-      if(modelo.estrutura==='renovacao')for(const t of ['apartir','data','mais','sendo','necessario','necessaria'])termosAdministrativos.add(t);
+        if(modelo.estrutura==='renovacao')for(const t of ['apartir','data','dia','mais','solicitando','sendo','necessario','necessaria'])termosAdministrativos.add(t);
       const faltantes=normal(c['doc-fatos']).filter(t=>t.length>2&&!cobertos.has(t)&&!termosAdministrativos.has(t));
       if(faltantes.length)p.push('Informações complementares: '+frase(c['doc-fatos']));
     }
-    if(c['doc-finalidade-ampla']&&modelo.estrutura!=='comparecimento')p.push(['memorando','oficio'].includes(modelo.genero)?justificativa(c['doc-finalidade-ampla']):'Finalidade / justificativa: '+frase(c['doc-finalidade-ampla']));
+    const finalidade=c['doc-finalidade-ampla'];
+    if(finalidade&&modelo.estrutura!=='comparecimento'&&!p.some(paragrafo=>normalizar(paragrafo).includes(normalizar(finalidade)))) {
+      const motivoNarrado = separarMotivo(c['doc-fatos'] || '').motivo === c['doc-finalidade-ampla'];
+      p.push(['memorando','oficio'].includes(modelo.genero)?justificativa(c['doc-finalidade-ampla'], motivoNarrado):'Finalidade / justificativa: '+frase(c['doc-finalidade-ampla']));
+    }
     if(c['doc-complementos'])p.push(frase(c['doc-complementos']));
     if(c['doc-acoes'])p.push('Encaminhamentos informados: '+frase(c['doc-acoes']));
     if(c['doc-documentos-amplos']&&modelo.estrutura!=='encaminhamento')p.push('Documentos / referências informados: '+frase(c['doc-documentos-amplos']));
@@ -612,7 +786,7 @@
     }
     Object.assign(c,extra.campos);
     if(!entrada.somente_campos) {
-      const livre=tirarInstrucao(extra.livre);
+      const livre=modelo.genero==='memorando'?narrativaMemo(extra.livre):tirarInstrucao(extra.livre);
       if(acao==='complementar') {
         if(livre)c['doc-complementos']=[c['doc-complementos'],frase(livre)].filter(Boolean).join('\n');
       } else if(livre)c['doc-fatos']=c['doc-fatos']?[c['doc-fatos'],livre].join('\n'):livre;
@@ -702,5 +876,5 @@
     return {tipo:modelo.tipo,campos:c,principal_id:'',secundario_id:'',paragrafos,perguntas,avisos,resumo:correcao.detectado?'Correção do documento atual — '+modelo.nome+'.':modelo.nome+' — rascunho preparado.'};
   }
   global.AssistenteDocumentalAmplo=Object.freeze({preparar,pendencias,modelos:catalogo,campos:CAMPOS,definicoes:F,generos,porId,dataValida,numeracao,
-    identificarModelo: pedido => reconhecer(pedido, extrairRotulos(pedido).campos), versao:'20261216-prazo-prorrogacao'});
+    identificarModelo: pedido => reconhecer(pedido, extrairRotulos(pedido).campos), versao:'20261216-memorandos'});
 })(globalThis);
