@@ -848,7 +848,7 @@ const DocumentosServidoresPage = (() => {
       return;
     }
     try {
-      S.funcionarios = await App.getAll('funcionarios');
+      S.funcionarios = await App.listarServidoresParaDocumentos();
       S.funcionarios.sort((a,b) => normaliza(a.nome).localeCompare(normaliza(b.nome), 'pt-BR'));
     } catch(err) {
       S.funcionarios = [];
@@ -893,7 +893,7 @@ const DocumentosServidoresPage = (() => {
     window.addEventListener('resize',()=>{if(ehMemo())ajustarVisualMemorando();});
     situacao(`${S.funcionarios.length} funcion\u00e1rios dispon\u00edveis para pesquisa. Selecione o tipo de documento.`, 'ok');
   }
-  return {init, sincronizarCampos:camposDinamicos};
+  return {init, sincronizarCampos:camposDinamicos, servidores: () => S.funcionarios};
 })();
 
 /* ============================================================
@@ -2331,20 +2331,7 @@ Por ser verdade, firmamos a presente declara\u00e7\u00e3o.`;
       return;
     }
 
-    // Carrega os mesmos funcion\u00e1rios da p\u00e1gina Funcion\u00e1rios.
-
-    let funcionarios = [];
-
-    try {
-      funcionarios = await App.getAll("funcionarios");
-    } catch (erro) {
-      console.error(
-        "Erro ao consultar o cadastro de funcion\u00e1rios:",
-        erro
-      );
-
-      return;
-    }
+    const funcionarios = DocumentosServidoresPage.servidores();
 
     function normalizar(valor) {
       return String(valor || "")
@@ -3203,6 +3190,7 @@ const AssistenteDocumentalLocal = Object.freeze({
       'doc-turma': 'Turma: [ano e turma do aluno]',
       'doc-ano-letivo': 'Ano letivo: [aaaa]',
       'doc-turno-amplo': 'Turno: [matutino, vespertino ou integral]',
+      'doc-carga-horaria-ampla': 'Carga horária: [carga horária e unidade, por exemplo 40 horas semanais]',
       'doc-responsavel-amplo': 'Responsável: [nome completo, se aplicável]',
       'doc-data-fato': 'Data do fato: [dd/mm/aaaa]',
       'doc-periodo-inicio': 'Data inicial: [dd/mm/aaaa, se houver período]',
@@ -3228,6 +3216,7 @@ const AssistenteDocumentalLocal = Object.freeze({
       linhas['doc-pessoa'] = 'Nome do aluno: [nome completo]';
       linhas['doc-responsavel-amplo'] = 'Responsável: [nome completo de quem compareceu ou autoriza]';
     }
+    if (id === 'carga-horaria-servidor') linhas['doc-pessoa'] = 'Servidor: [nome completo]';
     if (id === 'memo-renovacao') {
       linhas['doc-pessoa'] = 'Servidor: [nome completo]';
       linhas['doc-periodo-inicio'] = 'Data inicial: [dd/mm/aaaa da renovação]';
@@ -3355,36 +3344,7 @@ const AssistenteDocumentalLocal = Object.freeze({
       $('ia-extra')
     ) return;
     const textoOriginal = $('doc-texto');
-    let funcionarios = [];
-    try {
-      funcionarios = (
-        await App.getAll('funcionarios')
-      ).map(f => ({
-        id: String(f.id),
-        nome: String(
-          f.nome || f.nome_completo || ''
-        ).trim(),
-        matricula: String(
-          f.matricula ||
-          f.matricula_funcional ||
-          f.registro ||
-          ''
-        ).trim(),
-        cargo: String(
-          f.cargo ||
-          f.cargo_funcao ||
-          f.funcao ||
-          ''
-        ).trim()
-      }));
-    } catch {
-      // O formul\u00e1rio continua dispon\u00edvel.
-    }
-    if (
-      $('doc-texto') !== textoOriginal ||
-      $('ia-titulo') ||
-      $('ia-extra')
-    ) return;
+    const funcionarios = DocumentosServidoresPage.servidores();
     const painel = document.createElement('section');
     painel.id = 'ia-extra';
     painel.innerHTML = `
@@ -3452,6 +3412,28 @@ const AssistenteDocumentalLocal = Object.freeze({
           opacity: .55;
           cursor: wait;
         }
+        #ia-escola-conversa {
+          display: grid;
+          gap: 10px;
+          max-height: 370px;
+          overflow: auto;
+          margin-top: 12px;
+        }
+        #ia-escola-conversa article {
+          border: 1px solid #c8d8f4;
+          border-radius: 9px;
+          padding: 10px 12px;
+          background: white;
+          overflow-wrap: anywhere;
+        }
+        #ia-escola-conversa p {
+          white-space: pre-wrap;
+          margin: 4px 0;
+        }
+        #ia-escola-conversa footer {
+          margin-top: 5px;
+          font-size: 12px;
+        }
         #ia-extra-status {
           white-space: pre-line;
           margin-top: 12px;
@@ -3472,10 +3454,10 @@ const AssistenteDocumentalLocal = Object.freeze({
           }
         }
       </style>
-      <h3>Assistente de documentos da escola</h3>
-      <div id="ia-local-painel" style="border:1px solid #adc7df;border-radius:9px;padding:12px;margin:12px 0">
-        <strong>Prepare o documento pelo seu pedido</strong>
-        <p>O modo Rápido interpreta os pedidos conhecidos e monta a minuta sem baixar um modelo de IA. Você pode escrever “memorando número 30” no pedido. Em Complementar pedido, escreva a alteração ou informação nova: “mude o número para 31”, “altere o prazo para 365 dias” ou “deixe o texto mais formal”. Confira os dados identificados e a prévia.</p>
+      <h3>Assistente da escola</h3>
+      <p>Pergunte “Qual é a formação da professora Ana Silva?” ou peça “Faça um memorando nº 30 solicitando a compra de 10 caixas de papel A4”.</p>
+      <details id="ia-local-painel" style="border:1px solid #adc7df;border-radius:9px;padding:12px;margin:12px 0">
+        <summary>Opções da IA de linguagem</summary>
         <label for="ia-local-modo">Como preparar o texto</label>
         <select id="ia-local-modo"><option value="modelos">Rápido — interpretação e modelos locais (recomendado)</option><option value="ia">IA local — redação livre, mais demorada</option></select>
         <div class="ia-botoes"><button type="button" id="ia-local-refinar">Refinar documento com IA</button></div>
@@ -3492,34 +3474,31 @@ const AssistenteDocumentalLocal = Object.freeze({
         <div id="ia-local-situacao" role="status" aria-live="polite">Modo rápido disponível. A IA de linguagem só é carregada ao escolher usá-la.</div>
         <progress id="ia-local-progresso" max="1" hidden style="width:100%" aria-label="Download do arquivo do modelo"></progress>
         </details>
-        <details><summary>Conversar com a IA</summary>
+        <details><summary>Conversar com o modelo local</summary>
           <label for="ia-local-pergunta">Pergunta ou pedido livre</label><textarea id="ia-local-pergunta" maxlength="8000" placeholder="Peça uma explicação, ideias ou ajuda com um texto."></textarea>
           <label><input type="checkbox" id="ia-local-incluir" style="width:auto"> Incluir o documento atual como referência</label>
           <div class="ia-botoes"><button type="button" id="ia-local-conversar">Enviar à IA local</button><button type="button" id="ia-local-nova-conversa">Nova conversa</button></div>
           <div id="ia-local-resposta" role="log" aria-live="polite" style="white-space:pre-wrap;margin-top:12px;line-height:1.6"></div>
         </details>
-      </div>
+      </details>
+      <details id="ia-escola-modelos">
+      <summary>Escolher modelo de documento</summary>
       <label for="ia-extra-modelo">Assunto / modelo</label>
       <select id="ia-extra-modelo" style="width:100%;padding:10px"><option value="auto">Identificar pelo pedido</option>${Object.entries(AssistenteDocumentalAmplo.generos).map(([g,n])=>`<optgroup label="${n}">${AssistenteDocumentalAmplo.modelos.filter(m=>m.genero===g).map(m=>`<option value="${m.id}">${m.nome}</option>`).join('')}</optgroup>`).join('')}<optgroup label="MODELOS OFICIAIS DE SERVIDORES"><option value="legado:declaracao">Declaração funcional de servidor</option><option value="legado:requerimento">Requerimento do servidor</option><option value="legado:prorrogacao">Prorrogação de contrato</option><option value="legado:substituicao">Substituição por afastamento</option><option value="legado:contratacao">Contratação / reposição de vaga</option><option value="legado:calendario">Alteração de calendário</option><option value="legado:transporte">Transporte escolar</option><option value="legado:zeladoria">Zeladoria</option><option value="legado:estagio">Estágio de servidor</option><option value="legado:avanco">Parecer sobre avanço de nível</option></optgroup></select>
-      <p>Descreva os fatos ou escolha um modelo: recebimento de materiais de um projeto, matrícula de aluno, comparecimento, manutenção e outros assuntos. Alunos e pessoas externas podem ser informados diretamente.</p>
-      <p>
-        Descreva os fatos e escolha o modo de preparação. Os modelos prontos usam regras locais.
-        Use Refinar documento com IA quando quiser uma nova sugestão de redação.
-        Confira o resultado antes de emitir. Não há envio do texto para um serviço externo de IA.
-      </p>
-      <label for="ia-extra-pedido">
-        O que voc\u00ea precisa?
-      </label>
-      <p id="ia-extra-roteiro-ajuda">Escolha o assunto / modelo para ver o formato do pedido.
-        Use Inserir formato para preencher as informações depois de cada rótulo,
-        ou escreva seu pedido livremente.
-        Os itens indicados como opcionais ou condicionais só precisam ser informados quando se aplicarem.</p>
+      <p id="ia-extra-roteiro-ajuda">Insira o formato para preencher os campos do modelo escolhido.</p>
       <button type="button" id="ia-extra-inserir-roteiro" style="margin-bottom:8px">Inserir formato para preencher</button>
+      </details>
+      <div id="ia-escola-conversa" role="log" aria-live="polite" aria-label="Conversa com o assistente" tabindex="0" hidden></div>
+      <label for="ia-extra-pedido">O que você precisa?</label>
       <textarea
         id="ia-extra-pedido"
         maxlength="12000"
-        aria-describedby="ia-extra-roteiro-ajuda"
+        rows="4"
       ></textarea>
+      <div class="ia-botoes">
+        <button type="button" data-acao="gerar">Enviar</button>
+        <button type="button" id="ia-escola-nova-conversa">Nova conversa</button>
+      </div>
       <details>
         <summary>
           Informa\u00e7\u00f5es complementares
@@ -3534,9 +3513,6 @@ const AssistenteDocumentalLocal = Object.freeze({
         ></textarea>
       </details>
       <div class="ia-botoes">
-        <button type="button" data-acao="gerar">
-          Preparar documento
-        </button>
         <button type="button" data-acao="complementar">
           Complementar pedido
         </button>
@@ -3591,7 +3567,7 @@ const AssistenteDocumentalLocal = Object.freeze({
     const atualizarRoteiro = () => {
       const pedido = $('ia-extra-pedido');
       pedido.placeholder = roteiroDoPedido(valor('ia-extra-modelo'));
-      pedido.rows = Math.min(15, Math.max(7, pedido.placeholder.split('\n').length));
+      pedido.rows = valor('ia-extra-modelo') === 'auto' ? 4 : Math.min(12, Math.max(4, pedido.placeholder.split('\n').length));
       $('ia-extra-inserir-roteiro').hidden = Boolean(pedido.value.trim());
     };
     $('ia-extra-modelo').addEventListener('change', atualizarRoteiro);
@@ -3634,6 +3610,8 @@ const AssistenteDocumentalLocal = Object.freeze({
     let pedidoAnterior = '';
     let controller = null;
     let pendente = null;
+    let consultaEscola = null;
+    let consultaAnterior = null;
     const historico = [];
     const iaLinguagem=()=>valor('ia-local-modo')==='ia';
     let controladorConversa=null;
@@ -3647,13 +3625,12 @@ const AssistenteDocumentalLocal = Object.freeze({
     }
     if(globalThis.IAInternaLocal){
       const local=IAInternaLocal;
-      const idsPreferencias=['ia-local-perfil','ia-local-origem','ia-local-modo'];
+      const idsPreferencias=['ia-local-perfil','ia-local-origem'];
       // Guarda somente opções de execução; pedidos e dados escolares não são persistidos aqui.
       try{
         const versaoAtual=globalThis.localStorage?.getItem('ia-documentos-preferencias-v3');
         const salvo=JSON.parse(versaoAtual||globalThis.localStorage?.getItem('ia-documentos-preferencias-v2')||'{}');
         for(const id of idsPreferencias){
-          if(!versaoAtual&&id==='ia-local-modo')continue;
           if([...$(id).options].some(o=>o.value===salvo[id]))$(id).value=salvo[id];
         }
       }catch{}
@@ -3663,12 +3640,13 @@ const AssistenteDocumentalLocal = Object.freeze({
         $('ia-local-situacao').textContent=s.detalhe||s.estado;
         $('ia-local-ativar').disabled=['carregando','gerando'].includes(s.estado);
         for(const id of idsPreferencias)$(id).disabled=['carregando','gerando'].includes(s.estado);
+        $('ia-local-modo').disabled=['carregando','gerando'].includes(s.estado);
         const progresso=$('ia-local-progresso');
         progresso.hidden=s.estado!=='carregando'||!Number.isFinite(s.progresso);
         if(!progresso.hidden)progresso.value=s.progresso;
       });
       $('ia-local-ativar').onclick=async()=>{
-        try{await App.requireRoles(['administrador','secretaria']);await garantirIA();$('ia-local-modo').value='ia';}
+        try{await App.requireRoles(['administrador','secretaria']);await garantirIA();}
         catch(e){if(e.name!=='AbortError')$('ia-local-situacao').textContent='A IA não pôde ser preparada. Os modelos prontos continuam disponíveis. '+e.message;}
       };
       $('ia-local-parar').onclick=()=>{controller?.abort();controladorConversa?.abort();local.cliente.descarregar();};
@@ -3699,6 +3677,31 @@ const AssistenteDocumentalLocal = Object.freeze({
         $('ia-extra-status').textContent = texto;
       }
     };
+    function adicionarNaConversa(pedido, resposta) {
+      const conversa = $('ia-escola-conversa');
+      conversa.hidden = false;
+      const item = document.createElement('article');
+      const pergunta = document.createElement('strong');
+      pergunta.textContent = pedido;
+      const texto = document.createElement('p');
+      texto.textContent = resposta.texto;
+      item.append(pergunta, texto);
+      if (resposta.fonte || resposta.link) {
+        const rodape = document.createElement('footer');
+        if (resposta.link) {
+          const link = document.createElement('a');
+          link.href = resposta.link;
+          link.textContent = resposta.fonte || 'Ver rascunho';
+          rodape.append(link);
+        } else {
+          rodape.textContent = resposta.fonte;
+        }
+        item.append(rodape);
+      }
+      conversa.append(item);
+      while (conversa.childElementCount > 12) conversa.firstElementChild.remove();
+      conversa.scrollTop = conversa.scrollHeight;
+    }
     function mostrarEntendimento(){
       const area=$('ia-extra-entendimento'),modelo=AssistenteDocumentalAmplo.porId(valor('doc-modelo-amplo'));
       const linhas=[modelo?.nome||[...$('doc-tipo').options].find(o=>o.value===valor('doc-tipo'))?.textContent||'Documento escolar'];
@@ -4079,6 +4082,35 @@ const AssistenteDocumentalLocal = Object.freeze({
         secundario_id: preservar ? pessoa('doc-secundario')?.id || '' : '',
         modelo_base: preservar ? valor('doc-texto') : ''
       };
+      let avisoCadastro = '';
+      if (acao === 'gerar') {
+        const modelo = entrada.modelo_escolhido === 'auto'
+          ? AssistenteDocumentalAmplo.identificarModelo(pedido)
+          : entrada.modelo_escolhido;
+        const busca = AssistenteEscola.dadosParaDocumento(pedido, modelo);
+        if (busca) {
+          try {
+            const sinalBusca = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
+            const registros = await App.buscarAlunosParaDocumentos(busca, { signal: sinalBusca });
+            const alunos = AssistenteEscola.localizar(registros, busca.nome, busca.matricula);
+            const aluno = registros.length < 20 && alunos.length === 1 ? alunos[0] : null;
+            if (aluno && (!busca.ano || String(aluno.ano_atual) === busca.ano)) {
+              entrada.alunoConsultado = {
+                nome: aluno.nome,
+                nomeInformado: busca.nome,
+                turma: AssistenteEscola.turmaDoAluno(aluno),
+                ano: String(aluno.ano_atual || '')
+              };
+              avisoCadastro = 'Dados complementados pelo Histórico de Alunos. Confira a turma, o ano e a situação da matrícula antes de emitir.';
+            } else if (alunos.length > 1 || registros.length >= 20) {
+              avisoCadastro = 'Há mais de um aluno compatível. Confirme a turma ou informe a matrícula escolar.';
+            }
+          } catch (e) {
+            if (signal.aborted) throw e;
+            avisoCadastro = 'O Histórico de Alunos está indisponível. Informe a turma e o ano letivo no rascunho.';
+          }
+        }
+      }
       let plano;
       if(iaLinguagem()||forcarIA){
         let falhaAtivacao='';
@@ -4089,11 +4121,12 @@ const AssistenteDocumentalLocal = Object.freeze({
           plano.avisos.unshift('A IA não foi carregada. Este rascunho usa os modelos e regras locais. Motivo: '+falhaAtivacao);
         }else plano=await IAInternaLocal.redigir(entrada,{signal});
       }else plano=AssistenteDocumentalLocal.preparar(entrada);
+      if (avisoCadastro) plano.avisos.unshift(avisoCadastro);
       if (signal.aborted) throw new DOMException('Opera\u00e7\u00e3o interrompida.', 'AbortError');
       return validar(plano);
     }
     async function executar(acao, pedidoExplicito, forcarIA=false) {
-      if (controller) return;
+      if (controller || consultaEscola) return;
       const ajustar = [
         'melhorar',
         'resumir',
@@ -4160,8 +4193,14 @@ const AssistenteDocumentalLocal = Object.freeze({
             'durante a consulta. Clique em Aplicar sugest\u00e3o ' +
             'recebida para us\u00e1-la.'
           );
+          return { texto: 'A sugestão está pronta. Use Aplicar sugestão recebida para aproveitar o texto.', link: '#ia-extra-aplicar' };
         } else {
           aplicar(plano, preservar);
+          const faltam = plano.perguntas.map(p => p.pergunta).slice(0, 3);
+          return {
+            texto: [acao === 'gerar' ? 'Rascunho preparado.' : 'Rascunho atualizado.', ...faltam].join('\n'),
+            link: '#doc-texto'
+          };
         }
       } catch (e) {
         mensagem(
@@ -4182,10 +4221,83 @@ const AssistenteDocumentalLocal = Object.freeze({
         }
       }
     }
+    async function enviar() {
+      if (controller || consultaEscola) return;
+      const pedido = valor('ia-extra-pedido');
+      const modelo = valor('ia-extra-modelo');
+      if (!pedido && modelo === 'auto') {
+        mensagem('Escreva uma pergunta ou descreva o documento.');
+        $('ia-extra-pedido').focus();
+        return;
+      }
+      const consulta = AssistenteEscola.classificar(pedido, {
+        modelo, documento: Boolean(pedidoAnterior), anterior: consultaAnterior
+      });
+      if (consulta.tipo === 'documento') {
+        consultaAnterior = null;
+        const resposta = await executar(consulta.acao, pedido);
+        if (resposta && pedido && painel.isConnected) adicionarNaConversa(pedido, resposta);
+        return;
+      }
+      const controle = consultaEscola = new AbortController();
+      const enviarBotao = painel.querySelector('[data-acao="gerar"]');
+      enviarBotao.disabled = true;
+      mensagem('Consultando…');
+      try {
+        await App.requireRoles(['administrador', 'secretaria']);
+        let resposta;
+        if (consulta.tipo === 'servidor') {
+          const lista = funcionarios.length ? funcionarios : await App.listarServidoresParaDocumentos();
+          resposta = AssistenteEscola.responderServidor(consulta, lista);
+        } else if (consulta.tipo === 'aluno') {
+          const registros = consulta.nome || consulta.matricula
+            ? await App.buscarAlunosParaDocumentos(consulta, { signal: controle.signal }) : [];
+          resposta = AssistenteEscola.responderAluno(consulta, registros);
+        } else if (consulta.tipo === 'agenda') {
+          const intervalo = AssistenteEscola.intervaloAgenda(consulta);
+          const filtros = new URLSearchParams({
+            select: 'titulo,data,hora_inicio,local',
+            and: '(data.gte.' + intervalo.inicio + ',data.lte.' + intervalo.fim + ')',
+            order: 'data.asc,hora_inicio.asc.nullslast,id.asc',
+            limit: '8'
+          });
+          const eventos = await App.rest('/agenda?' + filtros, { signal: controle.signal });
+          resposta = AssistenteEscola.responderAgenda(eventos, intervalo);
+        } else {
+          resposta = { texto: 'Posso consultar dados de servidores, turma ou matrícula no Histórico de Alunos e a agenda da escola. Também posso preparar declarações, memorandos e outros documentos. Qual informação ou documento você precisa?' };
+        }
+        if (controle.signal.aborted || !painel.isConnected) return;
+        consultaAnterior = consulta.tipo === 'servidor' ? resposta : null;
+        adicionarNaConversa(pedido, resposta);
+        if (valor('ia-extra-pedido') === pedido) $('ia-extra-pedido').value = '';
+        atualizarRoteiro();
+        mensagem('');
+      } catch (e) {
+        if (!controle.signal.aborted) mensagem('Não foi possível consultar: ' + e.message);
+      } finally {
+        if (consultaEscola === controle) {
+          consultaEscola = null;
+          enviarBotao.disabled = false;
+        }
+      }
+    }
     painel.querySelectorAll('[data-acao]')
       .forEach(b => {
-        b.onclick = () => executar(b.dataset.acao);
+        b.onclick = b.dataset.acao === 'gerar' ? enviar : () => executar(b.dataset.acao);
       });
+    $('ia-escola-nova-conversa').onclick = () => {
+      consultaEscola?.abort();
+      controller?.abort();
+      consultaAnterior = null;
+      pedidoAnterior = '';
+      $('ia-escola-conversa').replaceChildren();
+      $('ia-escola-conversa').hidden = true;
+      $('ia-extra-pedido').value = '';
+      $('ia-extra-modelo').value = 'auto';
+      atualizarRoteiro();
+      mensagem('');
+      $('ia-extra-pedido').focus();
+    };
     $('ia-extra-cancelar').onclick = () => {
       controller?.abort();
     };
@@ -4230,11 +4342,11 @@ const AssistenteDocumentalLocal = Object.freeze({
     };
     $('ia-extra-pedido').addEventListener('keydown', e => {
       if (
-        (e.ctrlKey || e.metaKey) &&
-        e.key === 'Enter'
+        e.key === 'Enter' && !e.shiftKey && !e.isComposing &&
+        (valor('ia-extra-modelo') === 'auto' || e.ctrlKey || e.metaKey)
       ) {
         e.preventDefault();
-        executar('gerar');
+        void enviar();
       }
     });
     mensagem(

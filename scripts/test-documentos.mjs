@@ -5,10 +5,56 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const ctx=vm.createContext({console,Intl,Date,TextEncoder,TextDecoder,Uint8Array,AbortController,DOMException,setTimeout,clearTimeout,document:{getElementById(){return null;}},window:{},App:{}});
-for(const file of ['redacao-livre.js','assistente-documental.js','documentos-servidores.js'])vm.runInContext(fs.readFileSync(path.join(root,'js',file),'utf8'),ctx,{filename:file});
+for(const file of ['redacao-livre.js','assistente-documental.js','assistente-escola.js','documentos-servidores.js'])vm.runInContext(fs.readFileSync(path.join(root,'js',file),'utf8'),ctx,{filename:file});
 const preparar=e=>{ctx.entrada={acao:'gerar',hoje:'2026-10-23',contexto:{tipo:'declaracao',campos:{'doc-data':'2026-10-23'}},funcionarios:[],...e};return JSON.parse(JSON.stringify(vm.runInContext('AssistenteDocumentalLocal.preparar(entrada)',ctx)));};
 const texto=p=>p.paragrafos.join('\n\n');
 let total=0;function test(nome,fn){fn();total++;console.log('PASSOU: '+nome);}
+const escola=vm.runInContext('AssistenteEscola',ctx);
+test('Consulta distingue homônimos, matrícula funcional, formação e pós-graduação',()=>{
+ const servidores=[
+   {id:'1',nome:'Ana Luísa da Silva',matricula:'111111',cargo:'PEB I',formacao:'Pedagogia',especializacao:'Inclusão'},
+   {id:'2',nome:'Ana Clara Souza',matricula:'222222',cargo:'PEB II'}
+ ];
+ const pergunta=escola.classificar('Chat, qual e a formação da professora Ana?');
+ const ambigua=escola.responderServidor(pergunta,servidores);
+ assert.match(ambigua.texto,/mais de um servidor/);
+ const certa=escola.responderServidor(escola.classificar('111111',{anterior:ambigua}),servidores);
+ assert.match(certa.texto,/Pedagogia/);
+ const seguinte=escola.responderServidor(escola.classificar('E a pós-graduação dela?',{anterior:certa}),servidores);
+ assert.match(seguinte.texto,/Inclusão/);
+ assert.doesNotMatch(seguinte.texto,/Pedagogia/);
+ assert.equal(escola.localizar(servidores,'Ana Clara Souza','111111').length,0);
+ assert.equal(escola.classificar('Faça um memorando nº 30 sobre a formação dos professores').tipo,'documento');
+ assert.equal(escola.classificar('Qual a escolaridade da aluna Ana Clara Souza?',{anterior:certa}).tipo,'ajuda');
+});
+test('Consulta não atribui formação ausente ao cargo do servidor',()=>{
+ const pergunta=escola.classificar('Em que é formada a professora Ana Souza?');
+ const resposta=escola.responderServidor(pergunta,[{id:'1',nome:'Ana Souza',cargo:'PEB I'}]);
+ assert.match(resposta.texto,/Sem informação no cadastro/);
+ assert.doesNotMatch(resposta.texto,/PEB I/);
+});
+test('Declaração de estudante complementa turma do Histórico sem inferir frequência',()=>{
+ const pedido='Faça uma declaração de frequência da Ana Beatriz';
+ const busca=escola.dadosParaDocumento(pedido,'frequencia');
+ assert.equal(busca.nome,'Ana Beatriz');
+ const alunoConsultado={nome:'Ana Beatriz Souza Teste',nomeInformado:busca.nome,turma:'3º ano E',ano:'2026'};
+ const p=preparar({pedido,alunoConsultado});
+ assert.equal(p.campos['doc-pessoa'],alunoConsultado.nome);
+ assert.equal(p.campos['doc-turma'],alunoConsultado.turma);
+ assert.match(texto(p),/INFORMAR SITUAÇÃO DE FREQUÊNCIA/);
+});
+test('Horário de saída não substitui a carga horária semanal do servidor',()=>{
+ const pedido='Faça uma declaração de carga horária da professora Ana Souza, das 07h às 13h.';
+ const p=preparar({pedido,funcionarios:[{id:'test-1',nome:'Ana Souza',matricula:'111111',cargo:'PEB I',cargaHoraria:'40 horas semanais'}]});
+ assert.match(texto(p),/40 horas semanais, das 07:00 às 13:00/);
+ assert.doesNotMatch(texto(p),/carga horária de 13h/);
+});
+test('Agenda usa a data de Montes Claros e aceita dia e mês com um dígito',()=>{
+ const periodo=escola.intervaloAgenda({periodo:'hoje'},new Date('2026-12-17T01:10:00Z'));
+ assert.equal(periodo.inicio,'2026-12-16');
+ assert.equal(escola.intervaloAgenda({data:'1/2/2026'}).inicio,'2026-02-01');
+ assert.throws(()=>escola.intervaloAgenda({data:'31/2/2026'}),/data válida/);
+});
 test('Recebimento das seis lixeiras do Projeto Montesul não exige servidor',()=>{
  const p=preparar({pedido:'Faça uma declaração de recebimento de 06 (seis) lixeiras destinadas à coleta seletiva de materiais recicláveis, fornecidas pelo Projeto Montesul (Associação Montes Claros de Catadores), no dia 23/10/2026, em decorrência da palestra realizada nesta unidade escolar.'});
  assert.equal(p.campos['doc-modelo-amplo'],'recebimento');

@@ -15,7 +15,10 @@ await page.route('**/js/app.js*',route=>route.fulfill({contentType:'application/
 globalThis.App={
 getCurrentPageFile:()=> 'documentos-servidores.html', toast:console.error,
 escapeHTML:v=>String(v).replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}[c])),
-requireRoles:async()=>({perfil:'secretaria'}),getAll:async()=>[{id:'teste1',nome:'Maria Silva Teste',matricula:'123456',cargo:'PEB I'}],
+requireRoles:async()=>({perfil:'secretaria'}),
+listarServidoresParaDocumentos:async()=>[{id:'teste1',nome:'Maria Silva Teste',matricula:'123456',cargo:'PEB I',formacao:'Licenciatura em Pedagogia',especializacao:'Educação Inclusiva',cargaHoraria:'40 horas semanais'},{id:'teste2',nome:'Maria Clara Teste',matricula:'654321',cargo:'PEB II'}],
+buscarAlunosParaDocumentos:async()=>[{nome:'João Pedro Silva',matricula:'333444',serie_atual:2,turma_atual:'E',ano_atual:2026}],
+rest:async()=>[{titulo:'Reunião pedagógica',data:'2026-12-16',hora_inicio:'09:00:00',local:'Biblioteca'}],
 layout:(a,b,html)=>document.getElementById('app').innerHTML=html};
 `}));
 await page.route('**/*.supabase.co/**',route=>route.abort());
@@ -23,6 +26,7 @@ await page.goto('http://127.0.0.1:8765/documentos-servidores.html');
 await page.locator('#ia-extra-pedido').waitFor();
 assert.equal(await page.locator('#ia-local-modo').inputValue(),'modelos');
 const gerar=async(pedido,modelo='auto')=>{
+ await page.locator('#ia-escola-modelos').evaluate(el=>{el.open=true;});
  await page.locator('#ia-extra-modelo').selectOption(modelo);
  await page.locator('#ia-extra-pedido').fill(pedido);
  const inicio=performance.now();
@@ -31,6 +35,29 @@ const gerar=async(pedido,modelo='auto')=>{
  tempos.push(performance.now()-inicio);
  const status=await page.locator('#ia-extra-status').innerText();assert.ok(!status.includes('Não foi possível'),status);
 };
+const perguntar=async(pedido)=>{
+ await page.locator('#ia-extra-pedido').fill(pedido);
+ const resposta=page.locator('#ia-escola-conversa article');
+ const total=await resposta.count();
+ await page.locator('#ia-extra-pedido').press('Enter');
+ await page.waitForFunction(n=>document.querySelectorAll('#ia-escola-conversa article').length===n+1,total);
+ return resposta.last().innerText();
+};
+assert.match(await perguntar('Qual é a formação da professora Maria?'),/mais de um servidor/);
+assert.match(await perguntar('Maria Silva Teste'),/Licenciatura em Pedagogia/);
+assert.match(await perguntar('E a especialização dela?'),/Educação Inclusiva/);
+assert.match(await perguntar('E a formação da professora Maria Clara Teste?'),/Sem informação no cadastro/);
+assert.match(await perguntar('Qual é a turma do aluno João Pedro Silva?'),/2º ano E/);
+assert.match(await perguntar('O que tem na agenda de 16/12/2026?'),/Reunião pedagógica/);
+await page.locator('#ia-escola-nova-conversa').click();
+assert.equal(await page.locator('#ia-escola-conversa article').count(),0);
+await gerar('Faça uma declaração de matrícula para o aluno João Pedro Silva.');
+assert.equal(await page.locator('#doc-turma').inputValue(),'2º ano E');
+assert.match(await page.locator('#ia-extra-status').innerText(),/Histórico de Alunos/);
+await gerar('Faça uma declaração de carga horária da professora Maria Silva Teste, das 07h às 13h.');
+assert.match(await page.locator('#doc-texto').inputValue(),/40 horas semanais/);
+assert.match(await perguntar('Deixe o texto mais formal'),/Rascunho atualizado/);
+console.log('PASSOU UI: formação, ambiguidade, contexto da conversa, agenda, matrícula e jornada com dados cadastrados.');
 await gerar('Faça uma declaração de recebimento de 06 (seis) lixeiras destinadas à coleta seletiva, fornecidas pelo Projeto Montesul (Associação Montes Claros de Catadores), no dia 23/10/2026, em decorrência da palestra realizada nesta unidade escolar.');
 assert.equal(await page.locator('#doc-modelo-amplo').inputValue(),'recebimento');
 assert.match(await page.locator('#doc-preview').innerText(),/06 \(seis\) lixeiras/);

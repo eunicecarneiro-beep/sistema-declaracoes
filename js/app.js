@@ -295,6 +295,7 @@ const App = (() => {
   const PERFIS = ["administrador", "secretaria", "consulta"];
   const ESCRITA = ["administrador", "secretaria"];
   const TABELAS = new Set(["funcionarios", "declaracoes", "banco_horas_movimentos", "faltas", "agenda", "usuarios_perfis", "acessos"]);
+  const HISTORICO_ALUNOS = "historico_alunos";
   const RPCS = new Set(["ec_registrar_acesso", "ec_atualizar_acesso", "ec_servidores_consulta"]);
   let renovacao = null;
   let verificacao = null;
@@ -365,7 +366,7 @@ const App = (() => {
     }
     return authToken();
   }
-  function validarDestino(path) {
+  function validarDestino(path, leituraHistorico) {
     if (typeof path !== "string" || path.length > 12000 || /[\\\r\n#]/.test(path)) throw new Error("Endereço de serviço inválido.");
     const caminho = path.split("?")[0];
     if (/%(?:2e|2f|5c)/i.test(caminho) || caminho.split("/").some(s => s === "." || s === "..")) throw new Error("Endereço de serviço inválido.");
@@ -373,14 +374,15 @@ const App = (() => {
     if (u.origin !== SUPABASE_URL || !/^\/(rest|storage|functions)\/v1\//.test(u.pathname)) throw new Error("Endereço de serviço inválido.");
     if (u.pathname.startsWith("/rest/v1/")) {
       const recurso = u.pathname.slice(9);
-      if (!(TABELAS.has(recurso) || (recurso.startsWith("rpc/") && RPCS.has(recurso.slice(4))))) throw new Error("Recurso não autorizado pelo aplicativo.");
+      if (!(TABELAS.has(recurso) || (leituraHistorico && recurso === HISTORICO_ALUNOS) ||
+        (recurso.startsWith("rpc/") && RPCS.has(recurso.slice(4))))) throw new Error("Recurso não autorizado pelo aplicativo.");
     } else if (u.pathname.startsWith("/functions/v1/")) {
       if (u.pathname !== "/functions/v1/documentos-ia") throw new Error("Função não autorizada.");
     } else if (!/^\/storage\/v1\/object\/(?:authenticated\/)?declaracoes(?:\/|$)/.test(u.pathname)) throw new Error("Recurso de arquivos inválido.");
     return u.href;
   }
-  async function requestInterno(path, options = {}, retry = true) {
-    const url = validarDestino(path);
+  async function requestInterno(path, options = {}, retry = true, leituraHistorico = false) {
+    const url = validarDestino(path, leituraHistorico);
     const token = await tokenValido();
     const headers = new Headers(options.headers || {});
     headers.set("apikey", SUPABASE_KEY);
@@ -389,7 +391,7 @@ const App = (() => {
     const r = await fetchSeguro(url, { ...options, headers }, path.includes("/functions/") ? 90000 : 25000);
     if (r.status === 401 && retry) {
       const nova = authToken() !== token ? authGetSession() : await refreshSession();
-      if (nova?.access_token) return requestInterno(path, options, false);
+      if (nova?.access_token) return requestInterno(path, options, false, leituraHistorico);
     }
     if (r.status === 401) {
       authSetProfile(null); authSetSession(null); authSetAccessId("");
@@ -744,6 +746,35 @@ const App = (() => {
     }
     throw new Error("Há muitos registros. Aplique filtros no servidor.");
   }
+  async function listarServidoresParaDocumentos() {
+    await requireRoles(ESCRITA);
+    const colunas = "id,nome_completo,matricula,cargo_funcao,setor,tipo_vinculo,status,turno,carga_horaria,data_entrada_escola,formacao,especializacao";
+    const rows = await listarRest("funcionarios", colunas, "id.asc");
+    return rows.map(x => fromDB("funcionarios", x));
+  }
+  async function buscarAlunosParaDocumentos({ nome = "", matricula = "" }, { signal } = {}) {
+    await requireRoles(ESCRITA);
+    const termos = String(nome).normalize("NFC").match(/[\p{L}\p{N}]+/gu) || [];
+    const parametros = new URLSearchParams({
+      select: "nome,matricula,serie_atual,turma_atual,ano_atual",
+      order: "nome.asc,id.asc",
+      limit: "20"
+    });
+    if (/^\d{3,25}(?:[./-]\d{1,8})*$/.test(matricula)) {
+      parametros.set("matricula", "eq." + matricula);
+    } else if (termos.join("").length >= 2 && termos.join(" ").length <= 120) {
+      const original = termos.join("*");
+      const normalizado = original.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      parametros.set("or", `(nome_busca.ilike.*${normalizado}*,nome.ilike.*${original}*)`);
+    } else {
+      return [];
+    }
+    const r = await requestInterno(`/rest/v1/${HISTORICO_ALUNOS}?${parametros}`, { signal }, true, true);
+    if (!r.ok) throw erroHTTP(r);
+    const alunos = await r.json();
+    if (!Array.isArray(alunos)) throw new Error("Resposta inválida do cadastro de alunos.");
+    return alunos;
+  }
   async function remove(store, key) {
     await requireRoles(["administrador"]);
     const id = idFilter(key, store);
@@ -783,6 +814,8 @@ const App = (() => {
     uid: generateId,
     rest: api,
     listarRest,
+    listarServidoresParaDocumentos,
+    buscarAlunosParaDocumentos,
     getSession: authGetSession,
     getCurrentPageFile,
     getProfile: authGetProfile,

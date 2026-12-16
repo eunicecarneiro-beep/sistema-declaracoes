@@ -14,6 +14,7 @@
     'doc-turma': ['Ano / turma', 'text', ['turma', 'turma do aluno', 'turma da aluna', 'ano turma', 'serie']],
     'doc-ano-letivo': ['Ano letivo', 'text', ['ano letivo']],
     'doc-turno-amplo': ['Turno', 'text', ['turno']],
+    'doc-carga-horaria-ampla': ['Carga horária', 'text', ['carga horaria', 'jornada de trabalho', 'jornada']],
     'doc-responsavel-amplo': ['Nome do responsável (opcional)', 'text', ['responsavel', 'mae', 'pai', 'genitor', 'genitora']],
     'doc-data-fato': ['Data do fato / atividade', 'date', ['data do fato', 'data do recebimento', 'data da entrega', 'data do evento', 'data da atividade', 'data do comparecimento', 'data da reuniao', 'data']],
     'doc-periodo-inicio': ['Início do período (se aplicável)', 'date', ['data inicial', 'data de inicio', 'inicio do periodo', 'inicio']],
@@ -71,6 +72,7 @@
   add('servico', 'Realização de serviço', 'declaracao', 'servico', pessoa + ' ' + evento + ' doc-periodo-inicio doc-periodo-fim');
   add('reuniao', 'Participação em reunião / conselho', 'declaracao', 'participacao', pessoa + ' ' + evento);
   add('declaracao-livre', 'Declaração institucional / outro assunto', 'declaracao', 'livre', 'doc-fatos');
+  add('carga-horaria-servidor', 'Carga horária de servidor', 'declaracao', 'carga-horaria-servidor', pessoa + ' doc-carga-horaria-ampla doc-entrada-amplo doc-saida-amplo');
   const demandas = [
     ['materiais','Solicitação de materiais e suprimentos'], ['equipamentos','Solicitação de equipamentos / mobiliário'],
     ['manutencao','Manutenção / reparo / infraestrutura'], ['informatica','Informática / internet / suporte técnico'],
@@ -138,7 +140,7 @@
     let t=limpar(texto).replace(/^(?:(?:oi|ol[aá]|chat|bom dia|boa tarde|boa noite|por favor|pfv)[,!:. ]+)*/iu,'');
     t=t.replace(/^(?:(?:voc[eê]|vc)\s+)?(?:pode|poderia|consegue)\s+(?:me\s+)?/iu,'')
       .replace(/^(?:eu\s+)?(?:preciso|quero|gostaria)(?:\s+de|\s+que\s+(?:(?:voc[eê]|vc)\s+)?)?\s+/iu,'')
-      .replace(/^(?:me\s+)?(?:fa[cç]a|fazer|crie|criar|elabore|elaborar|prepare|preparar|redija|redigir|gere|gerar|monte|montar|mand[ae]r?)\s+(?:(?:para|pra)\s+mim\s+)?/iu,'');
+      .replace(/^(?:me\s+)?(?:fa[cç]a|faz|fazer|crie|criar|elabore|elaborar|prepare|preparar|redija|redigir|escreva|gere|gerar|monte|montar|mand[ae]r?)\s+(?:(?:para|pra)\s+mim\s+)?/iu,'');
     return t;
   }
   function cabecalhoNatural(texto) {
@@ -172,13 +174,16 @@
     const declaracao=explicito==='declaracao'||(!explicito&&/\b(?:declarar|declaramos|comprovante|comprovar|comprovando|atestar|recebeu|recebemos|ganhamos|compareceu|matriculad[oa])\b/.test(n));
     if(declaracao) {
       if(negacao)return 'declaracao-livre';
-      if(/\bfuncional\b/.test(n))return 'legado:declaracao';
+      if(/\bdeclaracao funcional\b/.test(n)&&!/\b(?:carga horaria|jornada de trabalho)\b/.test(n))return 'legado:declaracao';
       if(/\b(?:recebimento|recebeu|recebemos|ganhamos|recebid[oa]s?)\b/.test(n))return 'recebimento';
       if(/\b(?:devolucao|devolveu|devolvemos)\b/.test(n))return 'devolucao';
       if(/\b(?:entrega|entregou|entregamos|entregue)\b/.test(n))return 'entrega';
       if(/\bdoacao\b/.test(n))return 'doacao';
       if(/\bcomparec|\bpresenca|\b(?:veio|esteve)\s+(?:aqui|na escola|a escola)\b/.test(n))return /\b(?:responsavel|mae|pai|genitor)\b/.test(n)?'comparecimento-responsavel-amplo':/\balun[oa]|\bestudante/.test(n)?'comparecimento-aluno':'comparecimento-pessoa';
-      if(/\bservidor|\bcontratad[oa]\b/.test(n)&&!/\balun[oa]|\bestudante/.test(n))return 'legado:declaracao';
+      if(!/\b(?:alun[oa]|estudante)\b/.test(n)){
+        if(/\b(?:carga horaria|jornada de trabalho|\d+\s*(?:h|horas?)\s+semanais)\b/.test(n))return 'carga-horaria-servidor';
+        if(/\b(?:servidor(?:a)?|professor(?:a)?|contratad[oa]|vinculo funcional)\b/.test(n))return 'legado:declaracao';
+      }
       if(/\bmatricula|\bmatriculad/.test(n)&&/\bfrequencia|\bfrequenta/.test(n))return 'matricula-frequencia';
       if(/\bfrequencia|\bfrequenta/.test(n))return 'frequencia';
       if(/\btransferencia/.test(n))return 'transferencia';
@@ -215,7 +220,7 @@
   function extrairNaturais(texto, c, hoje, avisos, modelo) {
     const n=normalizar(texto), pegar=(id,re)=>{if(c[id])return;const m=re.exec(texto);if(m)c[id]=limpar(m[1]).replace(/[,.; ]+$/,'');};
     if(['memorando','oficio'].includes(modelo?.genero)){
-      const destinatario=/^(?:para\s+|à\s+|ao\s+)(.+?)\s*,?\s+(?=(?:solicitando|pedindo|requerendo|encaminhando)\b)/iu.exec(texto);
+      const destinatario=/^(?:(?:para|pra|pro)\s+|à\s+|ao\s+)(.+?)\s*,?\s+(?=(?:solicitando|pedindo|requerendo|encaminhando)\b)/iu.exec(texto);
       const id=modelo.genero==='memorando'?'doc-para':'doc-destino';
       if(destinatario&&!c[id]){
         c[id]=limpar(destinatario[1]).replace(/,$/,'');
@@ -238,9 +243,23 @@
       pegar('doc-finalidade-ampla',/\b(?:sendo\s+necess[aá]ri[oa]|necess[aá]ri[oa])\s+(.+?)\s*[.!]?$/iu);
     }
     if(['memorando','oficio'].includes(modelo?.genero))pegar('doc-finalidade-ampla',/\b(?:porque|pois|uma vez que|tendo em vista que)\s+(.+?)\s*[.!]?$/iu);
-    pegar('doc-pessoa',/\b(?:alun[oa]|estudante|participante|visitante)\s*(?:de nome|chamad[oa]|:)?\s+([\p{L}][\p{L}'’ -]{2,120}?)(?=\s+(?:do|da|no|na)\s+(?:\d|primeir|segund|terceir|quart|quint)|\s+(?:que\s+)?(?:est[aá]|encontra|matriculad|compareceu|participou|frequenta|concluiu|recebeu|esteve|estuda|cursa|veio|no dia|nascid)|[,;\n.]|$)/iu);
+    pegar('doc-pessoa',/\b(?:alun[oa]|estudante|participante|visitante)\s*(?:de nome|chamad[oa]|:)?\s+([\p{L}][\p{L}'’ -]{2,120}?)(?=\s+(?:do|da|no|na)\s+(?:\d|primeir|segund|terceir|quart|quint)|\s+(?:que\s+)?(?:est[aá]|encontra|matriculad|compareceu|participou|frequenta|concluiu|recebeu|esteve|estuda|cursa|veio|no dia|nascid|ano letivo|matr[ií]cula\s)|[,;\n.]|$)/iu);
     pegar('doc-pessoa',/^(?:que\s+)?([\p{L}][\p{L}'’ -]{2,100}?)\s+(?:est[aá]|encontra-se)\s+matriculad[oa]\b/iu);
     pegar('doc-responsavel-amplo',/\b(?:respons[aá]vel|m[aã]e|pai)\s+([\p{L}][\p{L}'’ -]{2,120}?)(?=\s+(?:compareceu|participou|esteve|veio|pelo|pela|do aluno|da aluna)|[,;\n.]|$)/iu);
+    if (modelo?.id === 'comparecimento-responsavel-amplo') {
+      const parentesco = /^(?:de\s+|que\s+)?([\p{L}][\p{L}'’ -]{2,120}?),\s*(?:mãe|pai|respons[aá]vel)\s+d[eoa]\s+(?:(?:alun[oa]|estudante)\s+)?([\p{L}][\p{L}'’ -]{2,120}?)(?=,|\s+(?:esteve|compareceu|veio)\b)/iu.exec(texto);
+      if (parentesco) {
+        c['doc-responsavel-amplo'] = parentesco[1].trim();
+        c['doc-pessoa'] ||= parentesco[2].trim();
+      }
+      pegar('doc-finalidade-ampla',/\bpara\s+(?:(?:uma?|a|o)\s+)?((?:a |uma )?(?:reuni[aã]o|participar|tratar|atendimento|acompanhar)[^.;\n]+)/iu);
+    }
+    if (modelo?.id === 'carga-horaria-servidor') {
+      pegar('doc-pessoa', /\b(?:servidor(?:a)?|professor(?:a)?)\s+([\p{L}][\p{L}'’ -]{2,120}?)(?=\s+(?:trabalha|cumpre|com\s+(?:jornada|carga)|das|matr[ií]cula|lotad[oa])\b|[,;.\n]|$)/iu);
+      pegar('doc-identificacao', /\bmatr[ií]cula\s*(?:n[º°o.]?\s*)?[:#-]?\s*([\d./-]+)/iu);
+      pegar('doc-carga-horaria-ampla', /\b(\d{1,3}(?:[,.]\d+)?\s*(?:horas?|h)\s*(?:semanais?|mensais?|por semana|por m[eê]s))\b/iu);
+      pegar('doc-carga-horaria-ampla', /\b(?:carga hor[aá]ria|jornada)\s+(?:de|[eé] de)\s+(\d{1,3}(?:[,.]\d+)?\s*(?:horas?|h))\b/iu);
+    }
     pegar('doc-turma',/\b(?:turma|matriculad[oa]\s+n[oa]|d[oa])\s*(\d{1,2}\s*[º°ªo]?\s*(?:ano|s[eé]rie)\s*(?:[A-F]\b)?)/iu);
     pegar('doc-turma',/\b(?:turma|d[oa]|n[oa])\s*(\d\s*[A-F])\b/iu);
     if(!c['doc-turma']){
@@ -393,6 +412,9 @@
       case 'transferencia':p=[`Declaramos, para os devidos fins, que a situação relativa à transferência escolar de ${nome()} é: ${terminar(obter('doc-situacao-ampla','situação da transferência e data, conforme os registros'))}`];break;
       case 'vaga':p=[`Declaramos, para os devidos fins, a seguinte situação referente à vaga escolar${c['doc-pessoa']?' de '+c['doc-pessoa']:''}: ${terminar(obter('doc-situacao-ampla','disponibilidade / reserva de vaga, turma e ano letivo'))}`];break;
       case 'turno':p=[`Declaramos, para os devidos fins, que ${nome()}, da turma ${turma()}${ano()}, possui atividades escolares nesta unidade no turno ${obter('doc-turno-amplo')}, das ${obter('doc-entrada-amplo')} às ${obter('doc-saida-amplo')}.`];break;
+      case 'carga-horaria-servidor':
+        p = [`Declaramos, para os devidos fins, que ${nome()}${c['doc-qualificacao'] ? ', ' + c['doc-qualificacao'] : ''}, exerce suas atividades na ${ESCOLA} com carga horária de ${obter('doc-carga-horaria-ampla')}${horario()}.`];
+        break;
       case 'comparecimento': {
         const interessado=modelo.id==='comparecimento-responsavel-amplo'?(c['doc-responsavel-amplo']||obter('doc-pessoa','nome do responsável')):nome();
         p=[`Declaramos, para os devidos fins, que ${interessado} compareceu à ${ESCOLA}, no dia ${data()}${horario()}${c['doc-finalidade-ampla']?', para '+c['doc-finalidade-ampla']:''}.`];
@@ -514,6 +536,29 @@
         if(livre)c['doc-complementos']=[c['doc-complementos'],frase(livre)].filter(Boolean).join('\n');
       } else if(livre)c['doc-fatos']=c['doc-fatos']?[c['doc-fatos'],livre].join('\n'):livre;
       extrairNaturais(livre,c,hoje,avisos,modelo);
+      if (modelo.id === 'carga-horaria-servidor') {
+        const identificacao = c['doc-identificacao'];
+        const pessoas = (entrada.funcionarios || []).filter(f => {
+          if (identificacao) return String(f.matricula) === identificacao;
+          return c['doc-pessoa'] && normalizar(f.nome) === normalizar(c['doc-pessoa']);
+        });
+        const servidor = pessoas.length === 1 ? pessoas[0] : null;
+        if (servidor && (!c['doc-pessoa'] || normalizar(c['doc-pessoa']) === normalizar(servidor.nome))) {
+          c['doc-pessoa'] = servidor.nome;
+          c['doc-identificacao'] ||= servidor.matricula || '';
+          c['doc-qualificacao'] ||= servidor.cargo || '';
+          c['doc-carga-horaria-ampla'] ||= servidor.cargaHoraria || '';
+        }
+      }
+      if (acao === 'gerar' && entrada.alunoConsultado && ['matricula', 'matricula-frequencia', 'frequencia', 'turno'].includes(modelo.id)) {
+        const aluno = entrada.alunoConsultado;
+        const nomeInformado = normalizar(c['doc-pessoa']);
+        if (!nomeInformado || [normalizar(aluno.nome), normalizar(aluno.nomeInformado)].includes(nomeInformado)) {
+          c['doc-pessoa'] = seguro(aluno.nome, 200, 'nome do estudante');
+          c['doc-turma'] ||= seguro(aluno.turma, 120, 'turma');
+          c['doc-ano-letivo'] ||= seguro(aluno.ano, 4, 'ano letivo');
+        }
+      }
       if(referencia)c['doc-complementos']=[c['doc-complementos'],referencia].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join('\n');
     }
     validarValores(c,hoje);
@@ -561,5 +606,6 @@
     c['doc-dados-reconhecidos']=JSON.stringify(Object.fromEntries(Object.entries(c).filter(([id,v])=>F[id]&&!['doc-fatos','doc-complementos','doc-documentos-amplos'].includes(id)&&v.length<=1000)));
     return {tipo:modelo.tipo,campos:c,principal_id:'',secundario_id:'',paragrafos,perguntas,avisos,resumo:correcao.detectado?'Correção do documento atual — '+modelo.nome+'.':modelo.nome+' — rascunho preparado.'};
   }
-  global.AssistenteDocumentalAmplo=Object.freeze({preparar,pendencias,modelos:catalogo,campos:CAMPOS,definicoes:F,generos,porId,dataValida,numeracao,versao:'20261026-memorandos-1'});
+  global.AssistenteDocumentalAmplo=Object.freeze({preparar,pendencias,modelos:catalogo,campos:CAMPOS,definicoes:F,generos,porId,dataValida,numeracao,
+    identificarModelo: pedido => reconhecer(pedido, extrairRotulos(pedido).campos), versao:'20261216-assistente'});
 })(globalThis);

@@ -14,10 +14,10 @@ Object.defineProperty(HTMLSelectElement.prototype,'value',{configurable:true,get
 HTMLSelectElement.prototype.add=function(o){this.appendChild(o);};
 HTMLElement.prototype.scrollIntoView=function(){};
 const logs=[],popups=[],downloads=[];
-const App={escapeHTML:v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),requireRoles:async()=>({perfil:'secretaria'}),getAll:async()=>[{id:'teste1',nome:'Maria Silva Teste',matricula:'123456',cargo:'PEB I'}],layout:(a,b,h)=>document.getElementById('app').innerHTML=h};
+const App={escapeHTML:v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),requireRoles:async()=>({perfil:'secretaria'}),listarServidoresParaDocumentos:async()=>[{id:'teste1',nome:'Maria Silva Teste',matricula:'123456',cargo:'PEB I'}],buscarAlunosParaDocumentos:async()=>[],layout:(a,b,h)=>document.getElementById('app').innerHTML=h};
 window.open=()=>{const popup={document:{open(){},write(h){popup.html=h;},close(){},querySelectorAll(){return[];}},addEventListener(){},focus(){},close(){}};popups.push(popup);return popup;};
 const ctx=vm.createContext({document,window,Event,HTMLElement,App,Intl,Date,TextEncoder,TextDecoder,Uint8Array,Blob,AbortController,DOMException,URL:{createObjectURL(b){downloads.push(b);return'blob:test';},revokeObjectURL(){}},setTimeout,clearTimeout,requestAnimationFrame:fn=>fn(),console:{log(){},warn(){},error:e=>logs.push(String(e))},Option:function(text,value){const o=document.createElement('option');o.textContent=text;o.value=value;return o;},navigator:{clipboard:{writeText:async()=>{}}},confirm:()=>true,alert:x=>logs.push(x)});
-for(const f of ['redacao-livre.js','assistente-documental.js','ia-local.js'])vm.runInContext(fs.readFileSync(path.join(root,'js',f),'utf8'),ctx,{filename:f});
+for(const f of ['redacao-livre.js','assistente-documental.js','assistente-escola.js','ia-local.js'])vm.runInContext(fs.readFileSync(path.join(root,'js',f),'utf8'),ctx,{filename:f});
 const preferencias=new Map([['ia-documentos-preferencias-v2',JSON.stringify({'ia-local-modo':'ia','ia-local-perfil':'cpu','ia-local-origem':'escola'})]]);
 ctx.localStorage={getItem:k=>preferencias.get(k)||null,setItem:(k,v)=>preferencias.set(k,v)};
 const helperIA=ctx.IAInternaLocal._teste;
