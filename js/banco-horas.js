@@ -25,6 +25,20 @@ const BancoHoras = {
       headers: { Prefer: "return=minimal" },
       body: JSON.stringify({ id, funcionario_id, data, hora_inicio, hora_fim, descricao })
     });
+    await this.validarResposta(resposta);
+  },
+  async excluirLancamento(id) {
+    await App.requireRoles(["administrador"]);
+    const idSeguro = App.safeUUID(id).toLowerCase();
+    const resposta = await App.request(`/rest/v1/${this.tabela}?id=eq.${idSeguro}&declaracao_id=is.null&select=id`, {
+      method: "DELETE",
+      headers: { Prefer: "return=representation" }
+    });
+    await this.validarResposta(resposta);
+    const excluidos = await resposta.json();
+    return Array.isArray(excluidos) && excluidos.length === 1 && excluidos[0].id === idSeguro;
+  },
+  async validarResposta(resposta) {
     if (resposta.ok) return;
     if (resposta.status === 422) {
       const erro = await resposta.json().catch(() => null);
@@ -125,6 +139,7 @@ const BancoHorasPage = {
     let tentativa = null;
     let consulta = 0;
     let gravando = false;
+    let excluindo = false;
 
     function fecharFormulario() {
       credito.reset();
@@ -139,24 +154,32 @@ const BancoHorasPage = {
         return;
       }
       estado.textContent = "";
+      const podeExcluir = App.isAdmin();
       extrato.innerHTML = `
         <div class="table-wrap">
           <table>
             <thead><tr>
               <th scope="col">ID</th><th scope="col">Funcionário</th><th scope="col">Data</th>
               <th scope="col">Horário</th><th scope="col">Quantidade</th><th scope="col">Descrição</th>
+              ${podeExcluir ? '<th scope="col" class="no-print" data-admin>Ações</th>' : ""}
             </tr></thead>
             <tbody>${lancamentos.map(lancamento => {
               const inicio = String(lancamento.hora_inicio || "").slice(0, 5);
               const fim = String(lancamento.hora_fim || "").slice(0, 5);
               const horario = inicio && fim ? `${inicio} às ${fim}` : "—";
+              const nome = nomes.get(String(lancamento.funcionario_id)) || "Funcionário não encontrado";
+              const data = App.formatDate(lancamento.data);
               return `<tr>
                 <td>#${esc(lancamento.id)}</td>
-                <td><strong>${esc(nomes.get(String(lancamento.funcionario_id)) || "Funcionário não encontrado")}</strong></td>
-                <td>${App.formatDate(lancamento.data)}</td>
+                <td><strong>${esc(nome)}</strong></td>
+                <td>${data}</td>
                 <td>${esc(horario)}</td>
                 <td>${duracao(Number(lancamento.minutos))}</td>
-                <td>${esc(lancamento.descricao || "—")}</td>
+                <td class="banco-horas-descricao">${esc(lancamento.descricao || "—")}</td>
+                ${podeExcluir ? `<td class="no-print" data-admin>
+                  <button class="btn btn-danger btn-sm" type="button" data-excluir-lancamento="${esc(lancamento.id)}"
+                    aria-label="${esc(`Excluir lançamento de ${nome} em ${data}, ${horario}`)}">Excluir</button>
+                </td>` : ""}
               </tr>`;
             }).join("")}</tbody>
           </table>
@@ -205,9 +228,31 @@ const BancoHorasPage = {
       }
     }
 
+    async function excluir(botao) {
+      if (excluindo || !App.isAdmin() || !window.confirm(`${botao.getAttribute("aria-label")}?`)) return;
+      excluindo = true;
+      botao.disabled = true;
+      try {
+        const excluido = await BancoHoras.excluirLancamento(botao.dataset.excluirLancamento);
+        if (excluido) App.toast("Lançamento excluído do Banco de Horas.");
+        else App.toast("O lançamento já foi removido ou sua conta não tem permissão para excluí-lo.", "warning");
+        await carregar();
+      } catch (erro) {
+        App.toast(erro.message, "danger");
+      } finally {
+        excluindo = false;
+        botao.disabled = false;
+        if (document.activeElement === document.body) (botao.isConnected ? botao : atualizar).focus();
+      }
+    }
+
     if (nomes.has(servidorInicial)) filtro.value = servidorInicial;
     filtro.addEventListener("change", () => void carregar());
     atualizar.addEventListener("click", () => void carregar());
+    extrato.addEventListener("click", evento => {
+      const botao = evento.target.closest("button[data-excluir-lancamento]");
+      if (botao) void excluir(botao);
+    });
     novo.addEventListener("click", () => {
       painelLancamento.hidden = false;
       novo.setAttribute("aria-expanded", "true");

@@ -22,7 +22,7 @@
   padding: 0;
   min-width: 0;
 }
-.banco-horas-lancamento button:disabled {
+.banco-horas-fluxo button:disabled {
   opacity: .65;
   cursor: default;
 }
@@ -45,7 +45,7 @@
 .banco-horas-registros td:nth-child(5) {
   white-space: nowrap;
 }
-.banco-horas-registros td:last-child {
+.banco-horas-registros .banco-horas-descricao {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
