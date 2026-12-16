@@ -8,19 +8,33 @@ const AssistenteEscola = (() => {
   const PARTICULAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);
   const IDENTIFICADORES = /\b(?:matr[ií]cula|registro)\s*(?:n[º°o.]?\s*)?[:#-]?\s*(\d{3,25}(?:[./-]\d{1,8})*)\b/i;
   const PESSOA = /\b(?:alun[oa]|estudante)(?:\s*:\s*|\s+)([\p{L}][\p{L}'’ -]{1,119}?)(?=\s+(?:n[oa]|d[oa])\s+(?:\d|turma\b)|\s+(?:que|estuda|cursa|frequenta|compareceu|ano letivo|matr[ií]cula|da escola)\b|[,.;?!\n]|$)/iu;
+  const FICHA = /\b(?:ficha(?:\s+(?:completa|cadastral|funcional|de cadastro))*|(?:todos os )?dados(?:(?:\s+e)?\s+(?:cadastrais|funcionais|pessoais|completos|possiveis))*|cadastro completo)\b/;
   const CAMPOS = [
+    ['nome', 'Nome completo', /\bnome(?: completo| cadastrado| oficial)?\b/],
+    ['cpf', 'CPF', /\b(?:cpf|cadastro de pessoa fisica)\b/, 'cpf'],
+    ['matricula', 'Matrícula funcional', /\bmatricula(?: funcional)?\b/],
+    ['dataNascimento', 'Data de nascimento', /\b(?:(?:data|dia|ano) (?:de|do) nascimento|nascimento|nasceu)\b/, 'data_nascimento'],
+    ['naturalidade', 'Naturalidade', /\b(?:naturalidade|(?:cidade|municipio) (?:de|do) nascimento|(?:onde|em que cidade) nasceu|nasceu onde|natural de onde)\b/, 'naturalidade'],
+    ['telefone', 'Telefone', /\b(?:telefones?|celular(?:es)?|whatsapp|zap|numero de contato|contato telefonico)\b/, 'telefone'],
+    ['email', 'E-mail', /\b(?:e[- ]?mails?|correio eletronico)\b/, 'email'],
+    ['endereco', 'Endereço', /\b(?:endereco|residencia|onde mora|mora onde)\b/, 'endereco'],
     ['formacao', 'Formação', /\b(?:formacao(?: academica)?|formad[oa](?: em)?|graduacao|licenciatura|escolaridade)\b/],
     ['especializacao', 'Especialização', /\b(?:especializacao|pos(?:[- ]graduacao)?|mestrado|doutorado)\b/],
+    ['categoriaCargo', 'Categoria do cargo', /\b(?:categoria(?: (?:do|de) cargo| funcional)?|grupo funcional)\b/, 'categoria_cargo'],
     ['cargo', 'Cargo ou função', /\b(?:cargo|funcao|leciona|trabalha como)\b/],
     ['setor', 'Setor', /\b(?:setor|lotacao)\b/],
-    ['vinculo', 'Vínculo', /\b(?:vinculo|efetiv[oa]|contratad[oa])\b/],
+    ['dataAdmissao', 'Data de admissão', /\b(?:(?:data|dia|ano) (?:de|da) (?:admissao|contratacao)|admissao|foi (?:admitid[oa]|contratad[oa])|admitid[oa])\b/, 'data_admissao'],
+    ['vinculo', 'Vínculo', /\b(?:vinculo(?: empregaticio| funcional)?|efetiv[oa]|contratad[oa])\b/],
     ['turno', 'Turno', /\b(?:turno|de manha|de tarde)\b/],
     ['cargaHoraria', 'Carga horária', /\b(?:carga horaria|jornada|quantas horas trabalha|horario de trabalho)\b/],
-    ['dataEntradaEscola', 'Entrada na escola', /\b(?:entrou na escola|data de entrada|desde quando trabalha)\b/],
-    ['status', 'Situação no cadastro', /\b(?:situacao funcional|ativ[oa]|inativ[oa])\b/],
-    ['matricula', 'Matrícula funcional', /\bmatricula(?: funcional)?\b/]
+    ['dataEntradaEscola', 'Data de entrada na escola', /\b(?:entrou na escola|data de entrada(?: na escola)?|desde quando trabalha(?: na escola)?)\b/],
+    ['motivoInatividade', 'Motivo da inatividade', /\bmotivo (?:da|de) (?:inatividade|inativacao)\b/, 'motivo_inatividade'],
+    ['dataInatividade', 'Data de inativação', /\b(?:data (?:de|da) (?:inatividade|inativacao)|(?:ficou|foi) inativ(?:ad)?[oa])\b/, 'data_inatividade'],
+    ['status', 'Situação no cadastro', /\b(?:status|situacao(?: funcional| no cadastro)|ativ[oa]|inativ[oa])\b/],
+    ['observacoes', 'Observações', /\b(?:observac(?:ao|oes)|anotac(?:ao|oes))\b/, 'observacoes'],
+    ['dataCadastro', 'Data de cadastro no sistema', /\b(?:data (?:de|do) cadastro(?: no sistema)?|foi cadastrad[oa])\b/, 'created_at']
   ];
-  const IGNORAR = new Set(('a o as os um uma qual quais quem quando que me pode poderia consegue saber sabe consulte consultar mostre mostra ver veja diz diga conte fala fale informa informe gostaria quero preciso sobre por favor pfv chat oi ola bom dia boa tarde noite escola professor professora prof servidor servidora funcionario funcionaria dele dela deles delas ele ela tem possui isso mesmo academica como registro numero em no na nos nas para').split(' '));
+  const IGNORAR = new Set(('a o as os um uma qual quais quem quando que me pode poderia consegue saber sabe consulte consultar mostre mostra ver veja diz diga conte fala fale informa informe mande manda envie envia passa passe gostaria queria quero preciso sobre por favor pfv chat oi ola bom dia boa tarde noite escola professor professora prof servidor servidora funcionario funcionaria dele dela deles delas ele ela tem possui esta foi ficou isso mesmo academica como registro numero em no na nos nas para atual').split(' '));
   const TIPOS_DOCUMENTO = '(?:declaracao|declarasao|declaracoa|memorando|memoradno|memo|oficio|requerimento|comunicado|aviso|convocacao|relatorio|ata|termo|autorizacao|recibo|comprovante)';
   const PEDIR_DOCUMENTO = new RegExp(
     '^(?:(?:por favor|chat|oi|ola)[!,.: ]+)*(?:(?:(?:voce |vc )?(?:pode|poderia|consegue)(?: me)?|(?:eu )?(?:quero|preciso|gostaria)(?: de| que (?:voce|vc))?|(?:me )?(?:faca|faz|fazer|crie|criar|elabore|gere|gerar|prepare|escreva|redija|monte|manda|mande))\\s+)*(?:(?:um|uma|o|a)\\s+)?' +
@@ -45,10 +59,23 @@ const AssistenteEscola = (() => {
     });
   }
 
-  function separarAlvo(pedido) {
-    const semIdentificador = normalizar(pedido).replace(IDENTIFICADORES, '');
-    const semCampos = CAMPOS.reduce((texto, [, , padrao]) => texto.replace(new RegExp(padrao, 'g'), ' '), semIdentificador.replace(/\bpos[- ]graduacao\b/g, 'especializacao'));
-    return palavras(semCampos).filter(p => !PARTICULAS.has(p) && !IGNORAR.has(p)).join(' ');
+  function interpretarFicha(pedido) {
+    let resto = pedido.replace(IDENTIFICADORES, ' ').replace(/\bpos[- ]graduacao\b/g, 'especializacao');
+    const campos = [];
+    // Expressões específicas, como categoria do cargo, têm precedência sobre palavras isoladas.
+    const expressoes = CAMPOS.flatMap(campo => {
+      const correspondencia = campo[2].exec(resto);
+      return correspondencia ? [{ campo, tamanho: correspondencia[0].length }] : [];
+    }).sort((a, b) => b.tamanho - a.tamanho);
+    for (const { campo: [id, , padrao] } of expressoes) {
+      if (!padrao.test(resto)) continue;
+      campos.push(id);
+      resto = resto.replace(new RegExp(padrao, 'g'), ' ');
+    }
+    const fichaCompleta = campos.length === 0 && FICHA.test(resto);
+    resto = resto.replace(FICHA, ' ');
+    const nome = palavras(resto).filter(p => !PARTICULAS.has(p) && !IGNORAR.has(p)).join(' ');
+    return { campos: fichaCompleta ? CAMPOS.map(([id]) => id) : campos, nome };
   }
 
   function classificar(pedido, { modelo = 'auto', documento = false, anterior = null } = {}) {
@@ -76,13 +103,10 @@ const AssistenteEscola = (() => {
         return { tipo: 'aluno', nome, matricula, mostrarMatricula: /\bmatricula\b/.test(n) && !matricula };
       }
     }
-    const assunto = n.replace(/\bpos[- ]graduacao\b/g, 'especializacao');
-    const reconhecidos = consultaDeAluno ? [] : CAMPOS.filter(([, , re]) => re.test(assunto));
-    const campos = reconhecidos.map(([campo]) => campo)
-      .filter(campo => campo !== 'matricula' || !matricula || reconhecidos.length === 1);
+    const { campos, nome: alvo } = consultaDeAluno ? { campos: [], nome: '' } : interpretarFicha(n);
     const continuar = !consultaDeAluno && anterior && (/^e\b/.test(n) || anterior.pendente && !/^(?:qual|quem|que|onde|como|quando|quanto)\b/.test(n));
     if (campos.length || continuar) {
-      const nome = matricula && n === matricula ? '' : separarAlvo(pedido);
+      const nome = matricula && n === matricula ? '' : alvo;
       if (campos.length || matricula || nome) {
         return {
           tipo: 'servidor',
@@ -100,32 +124,58 @@ const AssistenteEscola = (() => {
     return { tipo: 'ajuda' };
   }
 
-  function responderServidor(consulta, servidores) {
+  function identificarServidor(consulta, servidores) {
     const { nome, matricula, campos, servidor } = consulta;
     const encontrados = servidor
       ? servidores.filter(p => p.id === servidor)
       : localizar(servidores, nome, matricula);
     const resposta = { campos, fonte: 'Cadastro de servidores', link: 'funcionarios.html', pendente: true };
     if (!nome && !matricula && !servidor) {
-      return { ...resposta, texto: 'De qual servidor? Você pode informar o nome completo ou a matrícula funcional.' };
+      resposta.texto = 'De qual servidor? Você pode informar o nome completo ou a matrícula funcional.';
+      return { resposta };
     }
     if (encontrados.length > 1) {
       const lista = encontrados.slice(0, 5).map(p => p.nome + (p.cargo ? ' · ' + p.cargo : '')).join('\n');
-      return { ...resposta, texto: 'Encontrei mais de um servidor. Informe o nome completo ou a matrícula para confirmar.\n\n' + lista };
+      resposta.texto = 'Encontrei mais de um servidor. Informe o nome completo ou a matrícula para confirmar.\n\n' + lista;
+      return { resposta };
     }
     const pessoa = encontrados[0];
     if (!pessoa) {
-      return { ...resposta, texto: 'Não encontrei um servidor correspondente. Confira a grafia ou informe a matrícula funcional.' };
+      resposta.texto = 'Não encontrei um servidor correspondente. Confira a grafia ou informe a matrícula funcional.';
+      return { resposta };
     }
-    const linhas = CAMPOS.filter(([id]) => campos.includes(id)).map(([id, rotulo]) => {
-      const valor = String(pessoa[id] ?? '').trim();
-      return rotulo + ' — ' + (valor ? (id === 'dataEntradaEscola' ? dataBR(valor) : valor) : 'Sem informação no cadastro');
+    return { resposta, pessoa };
+  }
+
+  function montarFicha(resposta, pessoa, campos, detalhes = {}) {
+    const linhas = campos.map(([id, rotulo, , coluna]) => {
+      const valor = String((coluna ? detalhes[coluna] : pessoa[id]) ?? '').trim();
+      return rotulo + ' — ' + (valor ? formatarDadoServidor(id, valor) : 'Sem informação no cadastro');
     });
     return {
       ...resposta, pendente: false, servidor: pessoa.id,
       link: 'funcionario.html?id=' + encodeURIComponent(pessoa.id),
       texto: [pessoa.nome, ...linhas].join('\n')
     };
+  }
+
+  function camposDaFicha(consulta) {
+    return CAMPOS.filter(([id]) => consulta.campos.includes(id) && id !== 'nome');
+  }
+
+  function responderServidor(consulta, servidores) {
+    const { resposta, pessoa } = identificarServidor(consulta, servidores);
+    return pessoa ? montarFicha(resposta, pessoa, camposDaFicha(consulta)) : resposta;
+  }
+
+  async function consultarFicha(consulta, servidores, carregarCampos) {
+    const { resposta, pessoa } = identificarServidor(consulta, servidores);
+    if (!pessoa) return resposta;
+    const campos = camposDaFicha(consulta);
+    const colunas = campos.flatMap(([, , , coluna]) => coluna ? [coluna] : []);
+    const detalhes = colunas.length ? await carregarCampos(pessoa.id, colunas) : {};
+    if (!detalhes) return { ...resposta, texto: 'O cadastro desse servidor está indisponível. Atualize a página para conferir o registro.' };
+    return montarFicha(resposta, pessoa, campos, detalhes);
   }
 
   function turmaDoAluno(aluno) {
@@ -159,6 +209,16 @@ const AssistenteEscola = (() => {
   }
 
   const dataBR = iso => /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso.split('-').reverse().join('/') : iso;
+  function formatarDadoServidor(id, valor) {
+    if (id === 'cpf') {
+      const digitos = valor.replace(/\D/g, '');
+      return digitos.length === 11 ? digitos.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4') : valor;
+    }
+    if (id === 'dataCadastro' && Number.isFinite(Date.parse(valor))) {
+      return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' }).format(new Date(valor));
+    }
+    return id.startsWith('data') ? dataBR(valor) : valor;
+  }
   const somarDias = (iso, dias) => new Date(Date.parse(iso + 'T12:00:00Z') + dias * 86400000).toISOString().slice(0, 10);
   function intervaloAgenda({ periodo, data }, agora = new Date()) {
     if (data) {
@@ -191,5 +251,5 @@ const AssistenteEscola = (() => {
     return { texto, fonte: 'Agenda da escola', link: 'agenda.html' };
   }
 
-  return Object.freeze({ classificar, localizar, responderServidor, responderAluno, dadosParaDocumento, turmaDoAluno, intervaloAgenda, responderAgenda });
+  return Object.freeze({ classificar, localizar, responderServidor, consultarFicha, responderAluno, dadosParaDocumento, turmaDoAluno, intervaloAgenda, responderAgenda });
 })();
